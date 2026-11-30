@@ -152,6 +152,10 @@ export function runLayout(cfg, { positional, flags }) {
     throw new BridgeError(`没有这个软件：${sw}`, `可用：${cfg.software.map((s) => s.id).join(', ')}`);
   }
   if (category) assertIdent('分类', category);
+  // archived 是删除分类时的回收站，用户不能再建同名分类，否则撞名分不清。
+  if (category === 'archived' && sub !== 'show') {
+    throw new BridgeError('archived 是删除分类时的回收站，不能作为自定义分类名');
+  }
 
   if (sub === 'add-category') {
     if (findCategory(cfg, sw, category)) throw new BridgeError(`${sw} 下已有分类 ${category}`);
