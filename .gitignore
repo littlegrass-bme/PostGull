@@ -35,7 +35,10 @@ Thumbs.db
 desktop.ini
 
 # 内部审查草稿，不进发布包
-docs/
+# 注意：不能写 docs/ ，否则目录整体被排除，下面的否定规则对目录无效。
+docs/*
+# 但信箱教程是给用户的，必须入库
+!docs/relay-quickstart.md
 
 # 编辑器
 .vscode/

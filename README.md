@@ -212,6 +212,13 @@ The panel reads `registry.json` for session ids and status. Copy `monitor/regist
 | `postgull flush <target>` | Manually deliver pending backlog to a target that is now awake.<br/>将积压在信箱中待处理的消息补投到已就绪的目标。 |
 | `postgull watch --hours 2` | Periodically inspect mailboxes and alert on stale messages.<br/>后台周期性巡检，对积压超时的滞留消息发出警报。 |
 | `postgull archive --tail 10` | Query delivery history to verify completed transactions.<br/>查阅归档流水，核对历史消息是否已送达与接收。 |
+| `postgull layout show` | Print the three-level structure: app to category to slot.<br/>打印三级结构：软件、分类、槽位。 |
+| `postgull layout add-category --software dsh --category review` | Declare a new category under an app.<br/>在某软件下新增一个分类。 |
+| `postgull layout add-slot --software dsh --category work --slot a` | Add a named slot under a category, so several sessions can run in parallel.<br/>在某分类下新增命名槽位，同一分类可并行多个会话。 |
+| `postgull layout set-count --software dsh --category work --count 2` | Resize a category's slots; keeps custom-named ones, adds letters as needed.<br/>调整槽位数量，保留自定义命名的槽位，不足按字母补。 |
+| `postgull layout del-slot` / `del-category` | Remove a slot or category. Refused while a session is enabled or backlog remains.<br/>删除槽位或分类，有启用会话或待投递消息时拒绝。 |
+
+**Mailbox cheat sheet / 信箱速查**：`docs/relay-quickstart.md` covers sending, receiving, flush, and the three delivery criteria in about five minutes. The single rule worth remembering is that an undeliverable message is queued, not lost, so never resend on a hunch.<br/>`docs/relay-quickstart.md` 是五分钟能读完的信箱用法，涵盖发、收、补投与三条送达判据。最需要记住的一条：投不出去的消息进信箱等你去取，不会丢，别凭感觉重发。
 
 ---
 

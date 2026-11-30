@@ -2,7 +2,6 @@
   "version": 1,
   "updatedAt": "2026-01-01T00:00:00+08:00",
   "note": "会话注册表。软件与类别的活跃会话记录在这里，监控面板与投递脚本都读它。换对话时把新 id 填进对应条目，旧条目 active 设为 false。",
-
   "agy_limitation": {
     "summary": "Antigravity 只能向界面里已经打开的对话注入消息。",
     "detail": "CDP 通过调试端口操作页面，未打开或已切走的对话没有输入框 DOM，没有注入目标。",
@@ -14,7 +13,6 @@
     "workaround": "发消息前先在 Antigravity 界面切到目标对话并保持打开。未打开时消息进信箱暂存，等窗口打开后由面板自动补投。",
     "send_side": "反向不受限。Antigravity 自己往外发消息可以在后台完成，不需要界面。"
   },
-
   "quota": {
     "dsh": {
       "available": true,
@@ -32,7 +30,6 @@
       "note": "Antigravity 额度状态。"
     }
   },
-
   "sessions": [
     {
       "software": "dsh",
@@ -107,9 +104,81 @@
       "previousId": null
     }
   ],
-
   "blocked": [],
   "humanSleeping": false,
   "humanSleepingSince": null,
-  "humanSleepingNote": "人类在线。设为 true 时所有对话自主推进，遇到决策点自行权衡。"
+  "humanSleepingNote": "人类在线。设为 true 时所有对话自主推进，遇到决策点自行权衡。",
+  "layout": {
+    "dsh": [
+      {
+        "category": "bridge",
+        "label": "dsh bridge",
+        "slots": [
+          {
+            "slot": "",
+            "label": "dsh bridge"
+          }
+        ]
+      },
+      {
+        "category": "work",
+        "label": "dsh work",
+        "slots": [
+          {
+            "slot": "a",
+            "label": "work a"
+          },
+          {
+            "slot": "b",
+            "label": "work b"
+          }
+        ]
+      }
+    ],
+    "codex": [
+      {
+        "category": "bridge",
+        "label": "codex bridge",
+        "slots": [
+          {
+            "slot": "",
+            "label": "codex bridge"
+          }
+        ]
+      },
+      {
+        "category": "work",
+        "label": "codex work",
+        "slots": [
+          {
+            "slot": "",
+            "label": "codex work"
+          }
+        ]
+      }
+    ],
+    "agy": [
+      {
+        "category": "work",
+        "label": "agy work",
+        "slots": [
+          {
+            "slot": "",
+            "label": "agy work"
+          }
+        ]
+      },
+      {
+        "category": "bridge",
+        "label": "agy bridge",
+        "slots": [
+          {
+            "slot": "",
+            "label": "agy bridge"
+          }
+        ]
+      }
+    ]
+  },
+  "layout_note": "layout 是面板与 CLI 的三级结构声明：软件 -> 分类 -> 槽位。分类与槽位都可自定义，数量不限。同一 (软件, 分类, 槽位) 只允许一个 active 会话。槽位标识只用字母数字下划线，不许短横线，因为队列文件名是 软件-类别-槽位.jsonl。不写 slot 视为默认槽位。layout 里没声明的槽位不会被判为活跃。"
 }

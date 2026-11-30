@@ -98,6 +98,23 @@ text = re.sub(
     text,
 )
 
+# 4b. 三级布局编辑：开发期调 layout.mjs，发布包里没有 node，改调 postgull layout。
+#     两边子命令与旗标同名，面板统一用 --software / --category / --slot 形式，
+#     所以这里只需换可执行文件名，参数不动。
+text = re.sub(
+    r'LAYOUT_SCRIPT\s*=\s*os\.path\.join\(BASE_DIR,\s*"layout\.mjs"\)',
+    ('# 布局编辑走 postgull.exe layout，旗标与开发期 layout.mjs 同名：\n'
+     '#   postgull layout add-category --software dsh --category work\n'
+     '#   postgull layout add-slot --software dsh --category work --slot a\n'
+     'LAYOUT_EXE = POSTGULL_EXE'),
+    text,
+)
+text = text.replace(
+    '["node", LAYOUT_SCRIPT] + args',
+    '[LAYOUT_EXE, "layout"] + args',
+)
+text = text.replace('LAYOUT_SCRIPT', 'LAYOUT_EXE')
+
 # 5. 兜底检查。任何残留都报出来，不静默通过。
 problems = []
 

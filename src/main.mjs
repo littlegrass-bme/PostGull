@@ -14,6 +14,7 @@ import {
   archiveTail, archiveFile, watchTick, SUMMARY_LIMIT,
 } from './core.mjs';
 import { runAdmin } from './admin.mjs';
+import { runLayout } from './layout.mjs';
 
 const HELP = `postgull ${VERSION}
 
@@ -32,6 +33,8 @@ const HELP = `postgull ${VERSION}
   watch                    定期巡检积压，可指定告警目标
   archive [--tail 10]      查看归档尾部
   session add|rm|on|off    增删会话、启停会话
+  layout show|add-category|del-category|rename-category|add-slot|del-slot|rename-slot|set-count
+                           三级结构：软件 -> 分类 -> 槽位
   quota set|clear          设置某软件额度状态
   blocked add|rm           禁止投递名单
   version                  版本
@@ -411,6 +414,7 @@ export async function main(argv) {
   if (['list', 'doctor', 'session', 'quota', 'blocked'].includes(cmd)) {
     return runAdmin(cmd, { flags, positional, cfg });
   }
+  if (cmd === 'layout') return runLayout(cfg, { flags, positional });
   if (cmd === 'send') return cmdSend(cfg, flags, positional);
   if (cmd === 'queue') return cmdQueue(cfg);
   if (cmd === 'receive') return cmdReceive(cfg, flags);

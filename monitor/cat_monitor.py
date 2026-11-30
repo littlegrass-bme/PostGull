@@ -6,7 +6,7 @@ import subprocess
 import threading
 import time
 import tkinter as tk
-from tkinter import ttk, messagebox
+from tkinter import ttk, messagebox, simpledialog
 import ctypes
 from datetime import datetime
 import re
@@ -42,6 +42,7 @@ LOGO_LARGE = os.path.join(BASE_DIR, "assets", "logo-64.png")
 #   postgull send --to X --from Y --summary Z --encoding base64  (正文走 stdin)
 #   postgull flush <软件> --category <类别>
 POSTGULL_EXE = os.path.join(BASE_DIR, "postgull.exe")
+LAYOUT_SCRIPT = os.path.join(BASE_DIR, "layout.mjs")
 
 FONT_FAMILY = "Microsoft YaHei UI"
 
@@ -55,16 +56,35 @@ PROMPTS = {
 }
 
 def normalize_name(raw_name):
+    """把 to 字段归一成面板用的短标签。
+
+    支持三种写法，必须都认，否则带槽位的目标会被抹平成同一个分类，
+    筛选项与自动派发都会错：
+      dsh/work            -> dsh(work)
+      dsh/work#a          -> dsh(work#a)
+      dsh(work)           -> dsh(work)（面板自己拼的旧写法）
+    """
     if not raw_name:
         return "未知"
-    s = str(raw_name).lower()
-    sw = "dsh" if "dsh" in s or "deepseek" in s else ("codex" if "codex" in s else ("agy" if "agy" in s or "gemini" in s or "antigravity" in s else "other"))
-    cat = "bridge" if "bridge" in s or "桥接" in s else ("work" if "work" in s or "任务" in s or "协同" in s else "")
+    s = str(raw_name).strip()
+    # 已经是 xxx(yyy) 形式，原样返回，避免二次加工
+    m = re.match(r'^([a-z]+)\(([^)]*)\)$', s, re.I)
+    if m:
+        return f"{m.group(1).lower()}({m.group(2).lower()})"
+    # 软件/类别#槽位 或 软件/类别
+    m = re.match(r'^([a-z]+)/([a-z0-9_]+)(?:#([a-z0-9_]+))?$', s, re.I)
+    if m:
+        sw, cat, slot = m.group(1).lower(), m.group(2).lower(), (m.group(3) or '').lower()
+        return f"{sw}({cat}#{slot})" if slot else f"{sw}({cat})"
+    # 兜底：旧的模糊匹配逻辑，兼容历史记录里不成格式的 to
+    low = s.lower()
+    sw = "dsh" if "dsh" in low or "deepseek" in low else ("codex" if "codex" in low else ("agy" if "agy" in low or "gemini" in low or "antigravity" in low else "other"))
+    cat = "bridge" if "bridge" in low or "桥接" in low else ("work" if "work" in low or "任务" in low or "协同" in low else "")
     if sw != "other" and cat:
         return f"{sw}({cat})"
     if sw != "other":
         return sw
-    return raw_name[:12]
+    return str(raw_name)[:12]
 
 # 苹果经典圆角胶囊开关组件
 class IOSSwitch(tk.Canvas):
@@ -113,6 +133,97 @@ class IOSSwitch(tk.Canvas):
         self.create_oval(x0, y0, x0 + d, y0 + d, fill=self.col_thumb, outline="")
 
 # 消息详情与打回弹窗
+class DarkPromptDialog(tk.Toplevel):
+    """深色输入框。替代 simpledialog.askstring 的白色系统弹窗。
+
+    simpledialog 用的是系统默认配色，在这套深色面板里格外突兀，
+    用户当场指出过。这里按 MessageDetailDialog 的配色自己画一个。
+    """
+
+    def __init__(self, parent, title, prompt, initial="", ok_text="确定"):
+        super().__init__(parent)
+        self.title(title)
+        self.result = None
+
+        self.c_bg = "#0d1117"
+        self.c_card = "#161b22"
+        self.c_border = "#30363d"
+        self.c_fg = "#c9d1d9"
+        self.c_dim = "#8b949e"
+        self.c_blue = "#58a6ff"
+        self.c_btn = "#21262d"
+
+        self.configure(bg=self.c_bg)
+        self.transient(parent)
+        self.resizable(False, False)
+
+        body = tk.Frame(self, bg=self.c_bg, padx=20, pady=16)
+        body.pack(fill="both", expand=True)
+
+        tk.Label(
+            body, text=title, font=(FONT_FAMILY, 12, "bold"),
+            bg=self.c_bg, fg=self.c_blue, anchor="w",
+        ).pack(fill="x", pady=(0, 6))
+
+        tk.Label(
+            body, text=prompt, font=(FONT_FAMILY, 10),
+            bg=self.c_bg, fg=self.c_dim, anchor="w", justify="left", wraplength=380,
+        ).pack(fill="x", pady=(0, 10))
+
+        wrap = tk.Frame(body, bg=self.c_card, highlightbackground=self.c_border, highlightthickness=1)
+        wrap.pack(fill="x", pady=(0, 14))
+        self.entry = tk.Entry(
+            wrap, font=(FONT_FAMILY, 11), bg=self.c_card, fg=self.c_fg,
+            insertbackground=self.c_fg, relief="flat", bd=0,
+        )
+        self.entry.pack(fill="x", padx=10, pady=8)
+        self.entry.insert(0, initial or "")
+        self.entry.select_range(0, "end")
+
+        btns = tk.Frame(body, bg=self.c_bg)
+        btns.pack(fill="x")
+        tk.Button(
+            btns, text="取消", font=(FONT_FAMILY, 10), bg=self.c_btn, fg=self.c_dim,
+            activebackground=self.c_border, activeforeground=self.c_fg,
+            relief="flat", highlightbackground=self.c_border, highlightthickness=1,
+            padx=16, pady=4, cursor="hand2", command=self._cancel,
+        ).pack(side="right")
+        tk.Button(
+            btns, text=ok_text, font=(FONT_FAMILY, 10, "bold"), bg=self.c_btn, fg=self.c_blue,
+            activebackground=self.c_blue, activeforeground="#ffffff",
+            relief="flat", highlightbackground=self.c_border, highlightthickness=1,
+            padx=20, pady=4, cursor="hand2", command=self._ok,
+        ).pack(side="right", padx=(0, 10))
+
+        self.bind("<Return>", lambda e: self._ok())
+        self.bind("<Escape>", lambda e: self._cancel())
+
+        self.update_idletasks()
+        w = max(420, self.winfo_reqwidth())
+        h = self.winfo_reqheight()
+        px, py = parent.winfo_rootx(), parent.winfo_rooty()
+        pw, ph = parent.winfo_width(), parent.winfo_height()
+        self.geometry(f"{w}x{h}+{px + max(0, (pw - w) // 2)}+{py + max(0, (ph - h) // 3)}")
+
+        self.grab_set()
+        self.entry.focus_set()
+
+    def _ok(self):
+        self.result = self.entry.get()
+        self.destroy()
+
+    def _cancel(self):
+        self.result = None
+        self.destroy()
+
+
+def ask_dark(parent, title, prompt, initial=""):
+    """弹深色输入框并返回输入内容；取消返回 None。"""
+    dlg = DarkPromptDialog(parent, title, prompt, initial)
+    parent.wait_window(dlg)
+    return dlg.result
+
+
 class MessageDetailDialog(tk.Toplevel):
     def __init__(self, parent, item, on_rejected_callback=None, on_deleted_callback=None):
         super().__init__(parent)
@@ -322,6 +433,7 @@ class BridgeMonitorApp(tk.Tk):
         self.c_fg = "#c9d1d9"
         self.c_dim = "#8b949e"
         self.c_blue = "#58a6ff"
+        self.c_red = "#f85149"
         self.c_green = "#3fb950"
         self.c_yellow = "#d29922"
         self.c_btn = "#21262d"
@@ -434,46 +546,30 @@ class BridgeMonitorApp(tk.Tk):
             font=(FONT_FAMILY, 10, "bold"), bg="#271d0e", fg=self.c_yellow
         ).pack(side="left")
         
-        self.session_cards = []
-        for i in range(6):
-            card = tk.Frame(self.page1, bg=self.c_card, highlightbackground=self.c_border, highlightthickness=1, padx=18, pady=12)
-            card.pack(fill="x", pady=6)
-            
-            left = tk.Frame(card, bg=self.c_card)
-            left.pack(side="left", fill="y")
-            dot = tk.Label(left, text="●", font=(FONT_FAMILY, 13), bg=self.c_card, fg="#6e7681")
-            dot.pack(side="left", padx=(0, 10))
-            name = tk.Label(left, text="...", font=(FONT_FAMILY, 13, "bold"), bg=self.c_card, fg=self.c_fg)
-            name.pack(side="left")
-            
-            right = tk.Frame(card, bg=self.c_card)
-            right.pack(side="right")
-            
-            btn_id = tk.Button(
-                right, text="...", font=(FONT_FAMILY, 11), bg="#0d1117", fg=self.c_blue,
-                activebackground=self.c_blue, activeforeground="#ffffff",
-                relief="flat", highlightbackground=self.c_border, highlightthickness=1,
-                padx=14, pady=4, cursor="hand2"
-            )
-            btn_id.pack(side="left", padx=(0, 12))
-            
-            btn_new = tk.Button(
-                right, text="新对话", font=(FONT_FAMILY, 11, "bold"),
-                bg=self.c_btn, fg=self.c_fg, activebackground=self.c_blue, activeforeground="#ffffff",
-                relief="flat", highlightbackground=self.c_border, highlightthickness=1,
-                padx=16, pady=4, cursor="hand2"
-            )
-            btn_new.pack(side="left")
-            
-            self.session_cards.append({
-                "card": card,
-                "dot": dot,
-                "name": name,
-                "btn_id": btn_id,
-                "btn_new": btn_new,
-                "full_id": "",
-                "key": ""
-            })
+        # 三级树：软件 → 分类 → 槽位。数量由 registry.json 的 layout 决定，不再写死 6 张卡。
+        # 外面套滚动容器，槽位多了也放得下。
+        # 注意：tree_wrap 的引用要留成 self.tree_wrap。休眠横幅在它前面 pack，
+        # 而 tree_frame 嵌在 tree_canvas 里、不是 page1 的直接子控件，
+        # 用 before=self.tree_frame 会抛 TclError 并被外层 try 吞掉，横幅弹不出来。
+        self.tree_wrap = tk.Frame(self.page1, bg=self.c_bg)
+        self.tree_wrap.pack(fill="both", expand=True)
+        self.tree_canvas = tk.Canvas(self.tree_wrap, bg=self.c_bg, highlightthickness=0)
+        self.tree_scroll = ttk.Scrollbar(self.tree_wrap, orient="vertical", command=self.tree_canvas.yview)
+        self.tree_frame = tk.Frame(self.tree_canvas, bg=self.c_bg)
+        self.tree_frame.bind(
+            "<Configure>",
+            lambda e: self.tree_canvas.configure(scrollregion=self.tree_canvas.bbox("all")),
+        )
+        self.tree_window = self.tree_canvas.create_window((0, 0), window=self.tree_frame, anchor="nw")
+        self.tree_canvas.bind(
+            "<Configure>",
+            lambda e: self.tree_canvas.itemconfig(self.tree_window, width=e.width),
+        )
+        self.tree_canvas.configure(yscrollcommand=self.tree_scroll.set)
+        self.tree_canvas.pack(side="left", fill="both", expand=True)
+        self.tree_scroll.pack(side="right", fill="y")
+        self.tree_canvas.bind_all("<MouseWheel>", self._on_tree_wheel)
+        self._tree_layout_fp = ""
             
         # === Page 2: 信箱暂存区 (300px 筛选栏) ===
         self.page2 = tk.Frame(self.page_container, bg=self.c_bg)
@@ -485,26 +581,9 @@ class BridgeMonitorApp(tk.Tk):
         tk.Label(self.filter_bar, text="接收方筛选", font=(FONT_FAMILY, 12, "bold"), bg=self.c_card, fg=self.c_dim).pack(anchor="w", pady=(0, 10))
         
         self.filter_rows = {}
-        filters = ["全部", "dsh(bridge)", "dsh(work)", "codex(bridge)", "codex(work)", "agy(bridge)", "agy(work)"]
-        for f in filters:
-            row = tk.Frame(self.filter_bar, bg=self.c_btn if f != "全部" else self.c_blue, cursor="hand2", padx=10, pady=8)
-            row.pack(fill="x", pady=4)
-            
-            lbl_badge = tk.Label(row, text="", font=(FONT_FAMILY, 11, "bold"), bg=row["bg"], fg=self.c_yellow)
-            lbl_badge.pack(side="left")
-            
-            lbl_text = tk.Label(row, text=f, font=(FONT_FAMILY, 11, "bold" if f == "全部" else "normal"),
-                                bg=row["bg"], fg="#ffffff" if f == "全部" else self.c_fg)
-            lbl_text.pack(side="left", padx=(4, 0))
-            
-            for w in (row, lbl_badge, lbl_text):
-                w.bind("<Button-1>", lambda e, target=f: self.apply_filter(target))
-                
-            self.filter_rows[f] = {
-                "frame": row,
-                "badge": lbl_badge,
-                "text": lbl_text
-            }
+        # 筛选项按 layout 动态生成，类别和槽位都是自定义的，不能再写死六个。
+        # 首次渲染前 layout 还没读到，先用占位，poll_data 会重建。
+        self.rebuild_filters([])
 
         self.queue_box = tk.Frame(self.page2, bg=self.c_card, highlightbackground=self.c_border, highlightthickness=1, padx=14, pady=12)
         self.queue_box.pack(side="right", fill="both", expand=True)
@@ -537,7 +616,7 @@ class BridgeMonitorApp(tk.Tk):
         self.is_human_sleeping = is_on
         if is_on:
             self.lbl_sleep_text.config(text="🌙 休眠中", fg=self.c_yellow)
-            self.banner_sleeping.pack(fill="x", pady=(0, 8), before=self.session_cards[0]["card"])
+            self.banner_sleeping.pack(fill="x", pady=(0, 8), before=self.tree_wrap)
             toast_msg = "🌙 人类休眠模式已开启：已写入 registry.json"
             note = "人类已入睡/休眠。所有 AI 对话自主推进任务，遇到决策点自行权衡选择最优方案推进，严禁闲置等待人类反馈！务必保持 GPU 推演与大任务连续运转。"
         else:
@@ -870,7 +949,7 @@ class BridgeMonitorApp(tk.Tk):
                     self.is_human_sleeping = ext_sleep
                     if ext_sleep:
                         self.lbl_sleep_text.config(text="🌙 休眠中", fg=self.c_yellow)
-                        self.banner_sleeping.pack(fill="x", pady=(0, 8), before=self.session_cards[0]["card"])
+                        self.banner_sleeping.pack(fill="x", pady=(0, 8), before=self.tree_wrap)
                     else:
                         self.lbl_sleep_text.config(text="人类在线", fg=self.c_fg)
                         self.banner_sleeping.pack_forget()
@@ -914,9 +993,12 @@ class BridgeMonitorApp(tk.Tk):
         for s in active_list:
             sw = s.get("software", "").lower()
             cat = s.get("category", "").lower()
-            key = f"{sw}-{cat}"
-            norm_target = f"{sw}({cat})"
-            
+            slot = str(s.get("slot") or "").lower()
+            # key 必须带槽位，否则 work a 与 work b 会被当成同一个目标，
+            # 冷却与并发锁会互相串台（agy bridge 2026-11-30 提醒）。
+            key = f"{sw}-{cat}-{slot}"
+            norm_target = f"{sw}({cat}#{slot})" if slot else f"{sw}({cat})"
+
             # 1. 检查是否有发往该目标的待办积压
             count = pending_by_target.get(norm_target, 0)
             if count <= 0:
@@ -963,11 +1045,11 @@ class BridgeMonitorApp(tk.Tk):
             
             threading.Thread(
                 target=self._run_auto_flush_task,
-                args=(sw, cat, key, norm_target, count),
+                args=(sw, cat, slot, key, norm_target, count),
                 daemon=True
             ).start()
 
-    def _run_auto_flush_task(self, sw, cat, key, norm_target, count):
+    def _run_auto_flush_task(self, sw, cat, slot, key, norm_target, count):
         print(f"[PostGull 自动接收] 触发自动派发: {norm_target} 处于唤醒状态，正在投递 {count} 条积压消息...")
         self.after(0, lambda: self.lbl_footer.config(
             text=f"⚡ 自动接收: 检测到 {norm_target} 唤醒，正在投递 {count} 条积压消息...",
@@ -975,6 +1057,8 @@ class BridgeMonitorApp(tk.Tk):
         ))
         
         cmd = [POSTGULL_EXE, "flush", sw, "--category", cat]
+        if slot:
+            cmd += ["--slot", slot]
         # 三种结果要分开报，不能一律当成功：
         #   0 = 真的投出去了（或信箱本来就空）
         #   3 = 对方没开，消息还留在信箱，属正常等待，不是错误
@@ -1029,63 +1113,393 @@ class BridgeMonitorApp(tk.Tk):
                 fg=self.c_red
             )
 
+    def rebuild_filters(self, targets):
+        """按当前所有队列目标重建筛选栏。targets 是 normalize_name 之后的短标签列表。"""
+        want = ["全部"] + [t for t in targets if t and t != "全部"]
+        if list(self.filter_rows.keys()) == want:
+            return
+        for obj in self.filter_rows.values():
+            obj["frame"].destroy()
+        self.filter_rows = {}
+        for f in want:
+            row = tk.Frame(self.filter_bar, bg=self.c_btn if f != "全部" else self.c_blue, cursor="hand2", padx=10, pady=8)
+            row.pack(fill="x", pady=4)
+
+            lbl_badge = tk.Label(row, text="", font=(FONT_FAMILY, 11, "bold"), bg=row["bg"], fg=self.c_yellow)
+            lbl_badge.pack(side="left")
+
+            lbl_text = tk.Label(
+                row, text=f, font=(FONT_FAMILY, 11, "bold" if f == "全部" else "normal"),
+                bg=row["bg"], fg="#ffffff" if f == "全部" else self.c_fg,
+            )
+            lbl_text.pack(side="left", padx=(4, 0))
+
+            for w in (row, lbl_badge, lbl_text):
+                w.bind("<Button-1>", lambda e, target=f: self.apply_filter(target))
+
+            self.filter_rows[f] = {"frame": row, "badge": lbl_badge, "text": lbl_text}
+        if self.current_filter not in self.filter_rows:
+            self.current_filter = "全部"
+
+    def _on_tree_wheel(self, event):
+        """让滚轮只作用于会话树，别抢别的滚动区。"""
+        try:
+            self.tree_canvas.yview_scroll(int(-1 * (event.delta / 120)), "units")
+        except Exception:
+            pass
+
+    # ---------- 三级结构编辑 ----------
+    # 所有编辑都走 layout.mjs，面板只负责弹窗收参数，不自己写 registry.json。
+    # 这样备份、合法性检查、级联规则只有一处实现，面板和 CLI 行为一致。
+    def _run_layout_cmd(self, args, ok_msg):
+        if not os.path.exists(LAYOUT_SCRIPT):
+            messagebox.showerror("缺少脚本", f"找不到 {LAYOUT_SCRIPT}")
+            return False
+        try:
+            res = subprocess.run(
+                ["node", LAYOUT_SCRIPT] + args,
+                capture_output=True, text=True, encoding="utf-8", errors="ignore",
+                timeout=60,
+                creationflags=subprocess.CREATE_NO_WINDOW if sys.platform == "win32" else 0,
+            )
+            out = ((res.stdout or "") + (res.stderr or "")).strip()
+            if res.returncode != 0:
+                messagebox.showerror("操作被拒绝", out or "未知错误")
+                return False
+            self.copy_text("", ok_msg)
+            self.lbl_footer.config(text=f"✓ {ok_msg}", fg=self.c_green)
+            self._last_sessions_fingerprint = ""  # 强制重画
+            self.poll_data()
+            return True
+        except Exception as e:
+            messagebox.showerror("执行失败", str(e))
+            return False
+
+    def on_add_category(self, sw):
+        name = ask_dark(self, "新增分类", f"在 {sw} 下新增分类，标识只用字母、数字、下划线：")
+        if not name:
+            return
+        name = name.strip().lower()
+        if not re.match(r'^[a-z0-9_]{1,20}$', name):
+            messagebox.showerror("标识不合法", "只能由字母、数字、下划线组成，最长 20 字符")
+            return
+        label = ask_dark(self, "分类显示名", "给这个分类起个显示名，可留空：") or ""
+        args = ["add-category", sw, name] + ([label.strip()] if label.strip() else [])
+        self._run_layout_cmd(args, f"{sw} 新增分类 {name}")
+
+    def on_delete_category(self, sw, cat):
+        if not self.confirm_dark(
+            "确认删除",
+            f"删除 {sw} / {cat}？\n\n"
+            "要求：该分类下不能有活跃会话，队列里不能有待投递消息。\n"
+            "历史会话条目会改归 archived 并置非活跃，交接链保留。",
+        ):
+            return
+        self._run_layout_cmd(["del-category", sw, cat], f"已删除 {sw}/{cat}")
+
+    def on_rename_category(self, sw, cat, cur_label):
+        label = ask_dark(self, "分类改名", "新的显示名：", initial=cur_label)
+        if not label:
+            return
+        self._run_layout_cmd(["rename-category", sw, cat, label.strip()], f"{sw}/{cat} 已改名")
+
+    def on_add_slot(self, sw, cat):
+        slot = ask_dark(self, "新增槽位", f"在 {sw} / {cat} 下新增槽位，标识如 a、b、c：")
+        if not slot:
+            return
+        slot = slot.strip().lower()
+        if not re.match(r'^[a-z0-9_]{1,20}$', slot):
+            messagebox.showerror("标识不合法", "只能由字母、数字、下划线组成，最长 20 字符")
+            return
+        label = ask_dark(self, "槽位显示名", "显示名，可留空，默认 软件 分类 槽位：") or ""
+        args = ["add-slot", sw, cat, slot] + ([label.strip()] if label.strip() else [])
+        self._run_layout_cmd(args, f"{sw}/{cat} 新增槽位 {slot}")
+
+    def on_delete_slot(self, sw, cat, slot):
+        if not self.confirm_dark(
+            "确认删除",
+            f"删除 {sw} / {cat} / {slot} ？\n\n"
+            "要求：该槽位不能有活跃会话，队列里不能有待投递消息。\n"
+            "绑定会话会解绑并置非活跃，历史条目保留。",
+        ):
+            return
+        self._run_layout_cmd(["del-slot", sw, cat, slot], f"已删除槽位 {slot}")
+
+    def on_rename_slot(self, sw, cat, slot, cur_label):
+        label = ask_dark(self, "槽位改名", "新的显示名：", initial=cur_label)
+        if not label:
+            return
+        self._run_layout_cmd(["rename-slot", sw, cat, slot, label.strip()], f"槽位 {slot} 已改名")
+
+    def confirm_dark(self, title, text):
+        """深色确认框。messagebox.askyesno 是系统白窗，与面板不搭。"""
+        dlg = tk.Toplevel(self)
+        dlg.title(title)
+        dlg.configure(bg=self.c_bg)
+        dlg.transient(self)
+        dlg.resizable(False, False)
+        result = {"ok": False}
+
+        body = tk.Frame(dlg, bg=self.c_bg, padx=20, pady=16)
+        body.pack(fill="both", expand=True)
+        tk.Label(
+            body, text=title, font=(FONT_FAMILY, 12, "bold"),
+            bg=self.c_bg, fg=self.c_blue, anchor="w",
+        ).pack(fill="x", pady=(0, 8))
+        tk.Label(
+            body, text=text, font=(FONT_FAMILY, 10), bg=self.c_bg, fg=self.c_fg,
+            anchor="w", justify="left", wraplength=440,
+        ).pack(fill="x", pady=(0, 16))
+
+        btns = tk.Frame(body, bg=self.c_bg)
+        btns.pack(fill="x")
+
+        def close(ok):
+            result["ok"] = ok
+            dlg.destroy()
+
+        tk.Button(
+            btns, text="取消", font=(FONT_FAMILY, 10), bg=self.c_btn, fg=self.c_dim,
+            activebackground=self.c_border, activeforeground=self.c_fg,
+            relief="flat", highlightbackground=self.c_border, highlightthickness=1,
+            padx=16, pady=4, cursor="hand2", command=lambda: close(False),
+        ).pack(side="right")
+        tk.Button(
+            btns, text="确认删除", font=(FONT_FAMILY, 10, "bold"), bg=self.c_btn, fg=self.c_red,
+            activebackground=self.c_red, activeforeground="#ffffff",
+            relief="flat", highlightbackground=self.c_border, highlightthickness=1,
+            padx=20, pady=4, cursor="hand2", command=lambda: close(True),
+        ).pack(side="right", padx=(0, 10))
+
+        dlg.update_idletasks()
+        w = max(460, dlg.winfo_reqwidth())
+        h = dlg.winfo_reqheight()
+        px, py = self.winfo_rootx(), self.winfo_rooty()
+        dlg.geometry(f"{w}x{h}+{px + max(0, (self.winfo_width() - w) // 2)}+{py + max(0, (self.winfo_height() - h) // 3)}")
+        dlg.grab_set()
+        self.wait_window(dlg)
+        return result["ok"]
+
     def update_sessions(self, data):
         sessions = data.get("sessions", [])
         quota = data.get("quota", {})
+        layout = data.get("layout", {}) or {}
         active_list = [s for s in sessions if s.get("active")]
-        
+
         # 指纹必须包含所有会影响渲染的字段。之前只算 running，不含 foreground，
         # 结果人切了窗口、foreground 变了，指纹没变就直接 return，卡片永远不重画。
-        fp = json.dumps([
-            (s.get("id"), s.get("software"), s.get("category"), s.get("running"), s.get("foreground"))
-            for s in active_list
-        ]) + str(quota)
+        # 三级改造后 layout 也要进指纹，否则增删分类槽位后不重画。
+        fp = json.dumps(
+            [
+                (s.get("id"), s.get("software"), s.get("category"), s.get("slot"),
+                 s.get("running"), s.get("foreground"), s.get("name"))
+                for s in active_list
+            ],
+            sort_keys=True,
+        ) + json.dumps(layout, sort_keys=True) + json.dumps(quota, sort_keys=True)
         if fp == self._last_sessions_fingerprint:
             return
         self._last_sessions_fingerprint = fp
 
-        for i, card_obj in enumerate(self.session_cards):
-            if i < len(active_list):
-                s = active_list[i]
-                sw = s.get("software", "").lower()
-                cat = s.get("category", "").lower()
-                key = f"{sw}-{cat}"
-                sid = s.get("id", "none") or "none"
-                short_id = sid[:12] + "..." if len(sid) > 12 else sid
-                
-                color = self.c_green
-                status_text = ""
-                if s.get("software") == "codex" and quota.get("codex", {}).get("available") is False:
-                    color = self.c_yellow
-                    status_text = " (休眠中)"
+        self.render_tree(layout, sessions, quota)
 
-                # active 只表示「该类别登记了这个会话」，不代表窗口开着。
-                # Antigravity 的 foreground 才是真实前台状态：只有 foreground=true 的那个
-                # 对话在界面里打开着，其余登记过的会话虽然 active，但收不到消息（只能进信箱）。
-                # 未打开时用和 codex 休眠完全一样的显示：橘红色圆点 + (休眠中)。
-                if sw == "agy" and s.get("foreground") is not True:
-                    color = self.c_yellow
-                    status_text = " (休眠中)"
-                
-                card_obj["dot"].config(fg=color)
-                card_obj["name"].config(text=f"{sw}({cat}){status_text}", fg=self.c_fg)
-                card_obj["btn_id"].config(
-                    text=f"ID: {short_id}",
-                    command=lambda id_val=sid: self.copy_text(id_val, f"✓ 会话 ID [{id_val[:8]}...] 已成功复制！")
-                )
-                prompt_txt = PROMPTS.get(key, "")
-                card_obj["btn_new"].config(
-                    command=lambda p=prompt_txt: self.copy_text(p, "✓ 新对话替换提示词已成功复制！")
-                )
-                card_obj["card"].pack(fill="x", pady=5)
-            else:
-                card_obj["card"].pack_forget()
+    def render_tree(self, layout, sessions, quota):
+        """按 layout 的三级结构重建卡片区：软件标题 → 分类行 → 槽位卡片。
+
+        layout 是骨架。sessions 里存在但 layout 未声明的 (category, slot) 会被自动
+        并入渲染，避免「CLI 登记了会话但面板看不见」（agy bridge 2026-11-30 提醒）。
+        """
+        for w in self.tree_frame.winfo_children():
+            w.destroy()
+        self.card_refs = []
+
+        # 先按软件归拢：layout 声明的顺序优先，未声明的按出现顺序追加
+        order = ["dsh", "codex", "agy"]
+        software_list = [s for s in order if s in layout]
+        for sw in layout:
+            if sw not in software_list:
+                software_list.append(sw)
+        for s in sessions:
+            sw = (s.get("software") or "").lower()
+            if sw and sw not in software_list:
+                software_list.append(sw)
+
+        for sw in software_list:
+            cats = layout.get(sw) or []
+            # 合并未声明的分类与槽位。只并入「有活跃会话」的，否则删掉的槽位
+            # 会因为历史条目残留而重新长出空卡片（2026-11-30 实测出现过）。
+            declared_cats = {c.get("category") for c in cats}
+            for s in sessions:
+                if (s.get("software") or "").lower() != sw:
+                    continue
+                if not s.get("active"):
+                    continue
+                cat = (s.get("category") or "").lower()
+                if not cat or cat in declared_cats:
+                    continue
+                declared_cats.add(cat)
+                cats = list(cats) + [{"category": cat, "label": f"{sw} {cat}", "slots": []}]
+
+            rows = []
+            for c in cats:
+                cat_name = (c.get("category") or "").lower()
+                slots = list(c.get("slots") or [])
+                declared_slots = {str(x.get("slot") or "").lower() for x in slots}
+                for s in sessions:
+                    if (s.get("software") or "").lower() != sw:
+                        continue
+                    if (s.get("category") or "").lower() != cat_name:
+                        continue
+                    if not s.get("active"):
+                        continue
+                    sl = str(s.get("slot") or "").lower()
+                    if sl in declared_slots:
+                        continue
+                    declared_slots.add(sl)
+                    slots = slots + [{"slot": sl, "label": sl or f"{sw} {cat_name}"}]
+                rows.append((c, cat_name, slots))
+
+            # 整个软件都没内容就跳过，避免空白标题
+            if not rows:
+                continue
+
+            head = tk.Frame(self.tree_frame, bg=self.c_bg)
+            head.pack(fill="x", pady=(14, 4))
+            tk.Label(
+                head, text=sw.upper(), font=(FONT_FAMILY, 13, "bold"),
+                bg=self.c_bg, fg=self.c_blue,
+            ).pack(side="left")
+            tk.Button(
+                head, text="+ 分类", font=(FONT_FAMILY, 10),
+                bg=self.c_btn, fg=self.c_fg, activebackground=self.c_blue, activeforeground="#ffffff",
+                relief="flat",
+                highlightbackground=self.c_border, highlightthickness=1,
+                padx=12, pady=2, cursor="hand2",
+                command=lambda sw_=sw: self.on_add_category(sw_),
+            ).pack(side="right")
+
+            for c, cat_name, slots in rows:
+                cat_row = tk.Frame(self.tree_frame, bg=self.c_bg)
+                cat_row.pack(fill="x", pady=(8, 0), padx=(12, 0))
+                label = c.get("label") or f"{sw} {cat_name}"
+                tk.Label(
+                    cat_row, text=label, font=(FONT_FAMILY, 11, "bold"),
+                    bg=self.c_bg, fg=self.c_dim,
+                ).pack(side="left")
+                for txt, cmd, fg in [
+                    ("删除", lambda sw_=sw, cn=cat_name: self.on_delete_category(sw_, cn), self.c_dim),
+                    ("改名", lambda sw_=sw, cn=cat_name, lb=label: self.on_rename_category(sw_, cn, lb), self.c_dim),
+                    ("+ 槽位", lambda sw_=sw, cn=cat_name: self.on_add_slot(sw_, cn), self.c_blue),
+                ]:
+                    tk.Button(
+                        cat_row, text=txt, font=(FONT_FAMILY, 10),
+                        bg=self.c_bg, fg=fg, activebackground=self.c_blue, activeforeground="#ffffff",
+                        relief="flat", bd=0,
+                        padx=8, pady=0, cursor="hand2", command=cmd,
+                    ).pack(side="right", padx=(6, 0))
+
+                for sl in slots:
+                    slot_id = str(sl.get("slot") or "").lower()
+                    sl_label = sl.get("label") or (f"{sw} {cat_name} {slot_id}" if slot_id else f"{sw} {cat_name}")
+                    bound = [
+                        s for s in sessions
+                        if (s.get("software") or "").lower() == sw
+                        and (s.get("category") or "").lower() == cat_name
+                        and str(s.get("slot") or "").lower() == slot_id
+                    ]
+                    act = next((s for s in bound if s.get("active")), None)
+                    self.build_slot_card(sw, cat_name, slot_id, sl_label, act, quota, bool(slot_id))
+
+        self.tree_frame.update_idletasks()
+        self.tree_canvas.configure(scrollregion=self.tree_canvas.bbox("all"))
+
+    def build_slot_card(self, sw, cat, slot, label, s, quota, named_slot):
+        # 槽位卡片比原来的整条卡片矮一档：两级缩进后宽度变窄，字号与内边距同步收，
+        # 否则一行挤不下四个按钮，观感也比上层笨重。
+        card = tk.Frame(self.tree_frame, bg=self.c_card, highlightbackground=self.c_border, highlightthickness=1, padx=14, pady=7)
+        card.pack(fill="x", pady=3, padx=(20, 0))
+
+        left = tk.Frame(card, bg=self.c_card)
+        left.pack(side="left", fill="y")
+
+        color = "#6e7681"
+        status_text = " (未绑定会话)"
+        sid = ""
+        if s:
+            sid = s.get("id") or "none"
+            color = self.c_green
+            status_text = ""
+            if s.get("software") == "codex" and quota.get("codex", {}).get("available") is False:
+                color = self.c_yellow
+                status_text = " (休眠中)"
+            # active 只表示「该槽位登记了这个会话」，不代表窗口开着。
+            # Antigravity 的 foreground 才是真实前台状态：只有 foreground=true 的那个
+            # 对话在界面里打开着，其余登记过的会话虽然 active，但收不到消息（只能进信箱）。
+            if sw == "agy" and s.get("foreground") is not True:
+                color = self.c_yellow
+                status_text = " (休眠中)"
+
+        dot = tk.Label(left, text="●", font=(FONT_FAMILY, 11), bg=self.c_card, fg=color)
+        dot.pack(side="left", padx=(0, 8))
+        name = tk.Label(
+            left, text=f"{label}{status_text}", font=(FONT_FAMILY, 11, "bold"),
+            bg=self.c_card, fg=self.c_fg,
+        )
+        name.pack(side="left")
+
+        right = tk.Frame(card, bg=self.c_card)
+        right.pack(side="right")
+
+        short_id = sid[:12] + "..." if len(sid) > 12 else (sid or "未绑定")
+        btn_id = tk.Button(
+            right, text=f"ID: {short_id}", font=(FONT_FAMILY, 10), bg="#0d1117", fg=self.c_blue,
+            activebackground=self.c_blue, activeforeground="#ffffff",
+            relief="flat", highlightbackground=self.c_border, highlightthickness=1,
+            padx=10, pady=2, cursor="hand2",
+        )
+        if sid:
+            btn_id.config(command=lambda id_val=sid: self.copy_text(id_val, f"✓ 会话 ID [{id_val[:8]}...] 已成功复制！"))
+        btn_id.pack(side="left", padx=(0, 8))
+
+        prompt_txt = PROMPTS.get(f"{sw}-{cat}", "")
+        if named_slot:
+            # 命名槽位要有能分清 a / b 的提示词，否则新会话不知道自己是谁。
+            # 路径不写死盘符：面板在开发目录与发布包里都能跑。
+            prompt_txt = (
+                f"你是 {sw} 的 {cat} 分类下槽位 {slot} 的会话，注册名就是 {label}。"
+                f"请阅读本目录下的 README.md 与 registry.json，"
+                f"你的条目在 {sw} / {cat} / {slot} 下。先查自己信箱有无积压："
+                f"node relay.mjs --receive {sw} --category {cat} --slot {slot}，"
+                f"然后向旧会话索要任务进展，完成交接后更新自身为活跃会话。"
+            )
+        btn_new = tk.Button(
+            right, text="新对话", font=(FONT_FAMILY, 10, "bold"),
+            bg=self.c_btn, fg=self.c_fg, activebackground=self.c_blue, activeforeground="#ffffff",
+            relief="flat", highlightbackground=self.c_border, highlightthickness=1,
+            padx=12, pady=2, cursor="hand2",
+            command=lambda p=prompt_txt: self.copy_text(p, "✓ 新对话替换提示词已成功复制！"),
+        )
+        btn_new.pack(side="left", padx=(0, 8 if named_slot else 0))
+
+        if named_slot:
+            tk.Button(
+                right, text="改名", font=(FONT_FAMILY, 10), bg=self.c_btn, fg=self.c_fg,
+                activebackground=self.c_blue, activeforeground="#ffffff",
+                relief="flat", highlightbackground=self.c_border, highlightthickness=1,
+                padx=10, pady=2, cursor="hand2",
+                command=lambda sw_=sw, cn=cat, sl=slot, lb=label: self.on_rename_slot(sw_, cn, sl, lb),
+            ).pack(side="left", padx=(0, 8))
+            tk.Button(
+                right, text="删除", font=(FONT_FAMILY, 10), bg=self.c_btn, fg=self.c_red,
+                activebackground=self.c_red, activeforeground="#ffffff",
+                relief="flat", highlightbackground=self.c_border, highlightthickness=1,
+                padx=10, pady=2, cursor="hand2",
+                command=lambda sw_=sw, cn=cat, sl=slot: self.on_delete_slot(sw_, cn, sl),
+            ).pack(side="left")
 
     def scan_queue(self):
         items = []
-        counts = {"全部": 0}
-        for f in self.filter_rows.keys():
-            counts[f] = 0
+        seen_targets = []
 
         if os.path.exists(QUEUE_DIR):
             for file_path in glob.glob(os.path.join(QUEUE_DIR, "*.jsonl")):
@@ -1101,18 +1515,28 @@ class BridgeMonitorApp(tk.Tk):
                                 if d.get("status") == "pending":
                                     d["_file_path"] = file_path
                                     items.append(d)
-                                    norm_to = normalize_name(d.get("to", ""))
-                                    counts["全部"] += 1
-                                    if norm_to in counts:
-                                        counts[norm_to] += 1
+                                    nt = normalize_name(d.get("to", ""))
+                                    if nt not in seen_targets:
+                                        seen_targets.append(nt)
                             except Exception:
                                 pass
                 except Exception:
                     pass
 
+        # 筛选项按实际出现的队列目标动态生成，类别与槽位都是自定义的。
+        self.rebuild_filters(seen_targets)
+
+        counts = {"全部": 0}
+        for f in self.filter_rows.keys():
+            counts[f] = 0
+        for d in items:
+            counts["全部"] += 1
+            nt = normalize_name(d.get("to", ""))
+            if nt in counts:
+                counts[nt] += 1
+
         self.all_queue_items = items
         self.btn_tab2.config(text=f"信箱暂存区 ({len(items)})")
-        
         for f, obj in self.filter_rows.items():
             c = counts.get(f, 0)
             if c > 0:
