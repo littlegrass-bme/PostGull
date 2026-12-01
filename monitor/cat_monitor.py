@@ -6,7 +6,7 @@ import subprocess
 import threading
 import time
 import tkinter as tk
-from tkinter import ttk, messagebox, simpledialog
+from tkinter import ttk, messagebox, simpledialog, font as tkfont
 import ctypes
 from datetime import datetime
 import re
@@ -42,17 +42,23 @@ LOGO_LARGE = os.path.join(BASE_DIR, "assets", "logo-64.png")
 #   postgull send --to X --from Y --summary Z --encoding base64  (正文走 stdin)
 #   postgull flush <软件> --category <类别>
 POSTGULL_EXE = os.path.join(BASE_DIR, "postgull.exe")
-LAYOUT_SCRIPT = os.path.join(BASE_DIR, "layout.mjs")
+# 布局编辑走 postgull.exe layout，旗标与开发期 layout.mjs 同名：
+#   postgull layout add-category --software dsh --category work
+#   postgull layout add-slot --software dsh --category work --slot a
+LAYOUT_EXE = POSTGULL_EXE
 
 FONT_FAMILY = "Microsoft YaHei UI"
 
+# 分类名列的固定宽度。定死才能让不同分类右侧的槽位卡片起点对齐。
+CAT_COL_WIDTH = 132
+
 PROMPTS = {
-    "dsh-bridge": "你是 dsh 的全新 bridge 跨软件桥接会话。请阅读本目录下的 README.md 与 registry.json，向旧 DSH Bridge 索要当前通信现状与启动提示词，完成自检后更新自身为活跃会话。",
-    "dsh-work": "你是 dsh 的全新 work 任务对话。请阅读本目录下的 README.md 与 registry.json，向旧 DSH Work 索要任务进展与启动提示词，完成交接后更新自身为活跃会话。",
-    "codex-bridge": "你是 codex 的全新 bridge 跨软件桥接会话。请阅读本目录下的 README.md 与 registry.json，向旧 codex Bridge（registry.json 里 codex / bridge 的上任会话，不是 dsh）索要通信现状与启动提示词，完成自检后更新自身为活跃会话。",
-    "codex-work": "你是 codex 的全新 work 任务对话。请阅读本目录下的 README.md 与 registry.json，向旧 codex Work（registry.json 里 codex / work 的上任会话，不是 dsh）索要任务进展与启动提示词，完成交接后更新自身为活跃会话。",
-    "agy-bridge": "你是 agy 的全新 bridge 跨软件桥接会话。请阅读本目录下的 README.md 与 registry.json，向旧 agy Bridge（registry.json 里 agy / bridge 的上任会话，不是 dsh）索要通信现状与启动提示词，保持界面打开后更新自身为活跃会话。",
-    "agy-work": "你是 agy 的全新 work 任务对话。请阅读本目录下的 README.md 与 registry.json，向旧 agy Work（registry.json 里 agy / work 的上任会话，不是 dsh）索要任务进展与启动提示词，完成交接后更新自身为活跃会话。"
+    "dsh-bridge": "你是 dsh 的全新 bridge 跨软件桥接会话。请先读 本目录下的 README.md 与 registry.json，向旧 DSH Bridge 索要当前通信现状与启动提示词，完成自检后更新自身为活跃会话。",
+    "dsh-work": "你是 dsh 的全新 work 任务对话。请先读 本目录下的 README.md 与 registry.json，向旧 DSH Work 索要任务进展与启动提示词，完成交接后更新自身为活跃会话。",
+    "codex-bridge": "你是 codex 的全新 bridge 跨软件桥接会话。请先读 本目录下的 README.md 与 registry.json，向旧 codex Bridge（registry.json 里 codex / bridge 的上任会话，不是 dsh）索要通信现状与启动提示词，完成自检后更新自身为活跃会话。",
+    "codex-work": "你是 codex 的全新 work 任务对话。请先读 本目录下的 README.md 与 registry.json，向旧 codex Work（registry.json 里 codex / work 的上任会话，不是 dsh）索要任务进展与启动提示词，完成交接后更新自身为活跃会话。",
+    "agy-bridge": "你是 agy 的全新 bridge 跨软件桥接会话。请先读 本目录下的 README.md 与 registry.json，向旧 agy Bridge（registry.json 里 agy / bridge 的上任会话，不是 dsh）索要通信现状与启动提示词，保持界面打开后更新自身为活跃会话。",
+    "agy-work": "你是 agy 的全新 work 任务对话。请先读 本目录下的 README.md 与 registry.json，向旧 agy Work（registry.json 里 agy / work 的上任会话，不是 dsh）索要任务进展与启动提示词，完成交接后更新自身为活跃会话。"
 }
 
 def normalize_name(raw_name):
@@ -1152,12 +1158,12 @@ class BridgeMonitorApp(tk.Tk):
     # 所有编辑都走 layout.mjs，面板只负责弹窗收参数，不自己写 registry.json。
     # 这样备份、合法性检查、级联规则只有一处实现，面板和 CLI 行为一致。
     def _run_layout_cmd(self, args, ok_msg):
-        if not os.path.exists(LAYOUT_SCRIPT):
-            messagebox.showerror("缺少脚本", f"找不到 {LAYOUT_SCRIPT}")
+        if not os.path.exists(LAYOUT_EXE):
+            messagebox.showerror("缺少脚本", f"找不到 {LAYOUT_EXE}")
             return False
         try:
             res = subprocess.run(
-                ["node", LAYOUT_SCRIPT] + args,
+                [LAYOUT_EXE, "layout"] + args,
                 capture_output=True, text=True, encoding="utf-8", errors="ignore",
                 timeout=60,
                 creationflags=subprocess.CREATE_NO_WINDOW if sys.platform == "win32" else 0,
@@ -1325,6 +1331,8 @@ class BridgeMonitorApp(tk.Tk):
                 software_list.append(sw)
 
         for sw in software_list:
+            # 每个软件算一次列宽，同一软件内所有行共用，保证上下对齐。
+            cat_w = self._cat_col_width(sessions, layout)
             cats = layout.get(sw) or []
             # 合并未声明的分类与槽位。只并入「有活跃会话」的，否则删掉的槽位
             # 会因为历史条目残留而重新长出空卡片（2026-11-30 实测出现过）。
@@ -1363,12 +1371,17 @@ class BridgeMonitorApp(tk.Tk):
             if not rows:
                 continue
 
+            # 软件标题也走 grid 的同一列宽，保证标题与下方分类名的左边界对齐。
             head = tk.Frame(self.tree_frame, bg=self.c_bg)
             head.pack(fill="x", pady=(14, 4))
+            head.grid_columnconfigure(0, minsize=cat_w + 22)
+            # 第 1 列吃掉剩余宽度，否则「+ 分类」按钮停在列边界上，不到右边缘，
+            # 和下方卡片的右端对不齐。
+            head.grid_columnconfigure(1, weight=1)
             tk.Label(
                 head, text=sw.upper(), font=(FONT_FAMILY, 13, "bold"),
-                bg=self.c_bg, fg=self.c_blue,
-            ).pack(side="left")
+                bg=self.c_bg, fg=self.c_blue, anchor="w",
+            ).grid(row=0, column=0, sticky="w", padx=(12, 0))
             tk.Button(
                 head, text="+ 分类", font=(FONT_FAMILY, 10),
                 bg=self.c_btn, fg=self.c_fg, activebackground=self.c_blue, activeforeground="#ffffff",
@@ -1376,31 +1389,57 @@ class BridgeMonitorApp(tk.Tk):
                 highlightbackground=self.c_border, highlightthickness=1,
                 padx=12, pady=2, cursor="hand2",
                 command=lambda sw_=sw: self.on_add_category(sw_),
-            ).pack(side="right")
+            ).grid(row=0, column=1, sticky="e", padx=(0, 12))
+
+            # 整个软件里最多的槽位数。列数按它配，所有分类行的卡片右端才能对齐。
+            max_len = max((len(sl) for _, _, sl in rows), default=1)
 
             for c, cat_name, slots in rows:
+                # 分类名占最左一列，槽位卡片在右侧横向并排。
+                # 用 grid 而不是 pack：pack 下每行卡片宽度各自随内容走，
+                # 视觉上参差不齐；grid 能保证列边界上下对齐。
                 cat_row = tk.Frame(self.tree_frame, bg=self.c_bg)
-                cat_row.pack(fill="x", pady=(8, 0), padx=(12, 0))
+                cat_row.pack(fill="x", pady=(6, 0))
+                cat_row.grid_columnconfigure(1, weight=1)
                 label = c.get("label") or f"{sw} {cat_name}"
+
+                # 左侧列宽按最长分类名算，不再写死 132。
+                # 写死会把「dsh bridge」截成「dsh bridg…」，用户当场提过。
+                cat_left = tk.Frame(cat_row, bg=self.c_bg, width=cat_w)
+                cat_left.grid(row=0, column=0, sticky="nsew", padx=(12, 10))
+                cat_left.grid_propagate(False)
+
                 tk.Label(
-                    cat_row, text=label, font=(FONT_FAMILY, 11, "bold"),
-                    bg=self.c_bg, fg=self.c_dim,
-                ).pack(side="left")
+                    cat_left, text=label, font=(FONT_FAMILY, 11, "bold"),
+                    bg=self.c_bg, fg=self.c_dim, anchor="w", justify="left",
+                    wraplength=cat_w - 6,
+                ).pack(fill="x")
+
+                # 分类的操作按钮竖排在名字下面，不挤占右侧卡片宽度。
+                cat_btns = tk.Frame(cat_left, bg=self.c_bg)
+                cat_btns.pack(fill="x", pady=(2, 0))
                 for txt, cmd, fg in [
-                    ("删除", lambda sw_=sw, cn=cat_name: self.on_delete_category(sw_, cn), self.c_dim),
-                    ("改名", lambda sw_=sw, cn=cat_name, lb=label: self.on_rename_category(sw_, cn, lb), self.c_dim),
                     ("+ 槽位", lambda sw_=sw, cn=cat_name: self.on_add_slot(sw_, cn), self.c_blue),
+                    ("改名", lambda sw_=sw, cn=cat_name, lb=label: self.on_rename_category(sw_, cn, lb), self.c_dim),
+                    ("删除", lambda sw_=sw, cn=cat_name: self.on_delete_category(sw_, cn), self.c_dim),
                 ]:
                     tk.Button(
-                        cat_row, text=txt, font=(FONT_FAMILY, 10),
+                        cat_btns, text=txt, font=(FONT_FAMILY, 9),
                         bg=self.c_bg, fg=fg, activebackground=self.c_blue, activeforeground="#ffffff",
                         relief="flat", bd=0,
-                        padx=8, pady=0, cursor="hand2", command=cmd,
-                    ).pack(side="right", padx=(6, 0))
+                        padx=3, pady=0, cursor="hand2", command=cmd,
+                    ).pack(side="left", padx=(0, 2))
 
-                for sl in slots:
+                # 右侧：槽位卡片纵向排列。多槽位的分类里每张卡都占满整行宽度，
+                # 与单槽位分类的卡片同尺寸，只是从上到下排，不缩成半宽。
+                slot_row = tk.Frame(cat_row, bg=self.c_bg)
+                # 右边距 4 + 卡片自身 8 = 12，与标题行按钮的 padx=(0,12) 一致，
+                # 卡片右端和「+ 分类」按钮右端落在同一条竖线上。
+                slot_row.grid(row=0, column=1, sticky="nsew", padx=(0, 4))
+                slot_row.grid_columnconfigure(0, weight=1)
+
+                for i, sl in enumerate(slots):
                     slot_id = str(sl.get("slot") or "").lower()
-                    sl_label = sl.get("label") or (f"{sw} {cat_name} {slot_id}" if slot_id else f"{sw} {cat_name}")
                     bound = [
                         s for s in sessions
                         if (s.get("software") or "").lower() == sw
@@ -1408,22 +1447,51 @@ class BridgeMonitorApp(tk.Tk):
                         and str(s.get("slot") or "").lower() == slot_id
                     ]
                     act = next((s for s in bound if s.get("active")), None)
-                    self.build_slot_card(sw, cat_name, slot_id, sl_label, act, quota, bool(slot_id))
+                    self.build_slot_card(
+                        slot_row, i, sw, cat_name, slot_id, act, quota, bool(slot_id),
+                    )
 
         self.tree_frame.update_idletasks()
         self.tree_canvas.configure(scrollregion=self.tree_canvas.bbox("all"))
 
-    def build_slot_card(self, sw, cat, slot, label, s, quota, named_slot):
-        # 槽位卡片比原来的整条卡片矮一档：两级缩进后宽度变窄，字号与内边距同步收，
-        # 否则一行挤不下四个按钮，观感也比上层笨重。
-        card = tk.Frame(self.tree_frame, bg=self.c_card, highlightbackground=self.c_border, highlightthickness=1, padx=14, pady=7)
-        card.pack(fill="x", pady=3, padx=(20, 0))
+    def _cat_col_width(self, sessions, layout):
+        """分类列宽度按最长分类名动态算，最小 140 px。
 
-        left = tk.Frame(card, bg=self.c_card)
-        left.pack(side="left", fill="y")
+        写死宽度会把长名字截断，也会让短名字浪费横向空间，
+        两边都不对齐。用字体测量算实际像素宽。
+        """
+        names = []
+        for sw, cats in (layout or {}).items():
+            for c in cats or []:
+                names.append(c.get("label") or f"{sw} {c.get('category')}")
+        for s in sessions or []:
+            if s.get("active"):
+                names.append(f"{s.get('software')} {s.get('category')}")
+        if not names:
+            return CAT_COL_WIDTH
+        try:
+            f = tkfont.Font(family=FONT_FAMILY, size=11, weight="bold")
+            widest = max(f.measure(n) for n in names)
+        except Exception:
+            widest = max(len(n) for n in names) * 10
+        # 留出按钮行与内边距的余量
+        return max(CAT_COL_WIDTH, min(widest + 12, 260))
+
+    def build_slot_card(self, parent, row, sw, cat, slot, s, quota, named_slot):
+        """一个槽位一张卡，纵向堆叠，每张占满整行宽度。
+
+        排版按用户意见定：多槽位的分类里卡片不缩成半宽，与单槽位分类同尺寸，
+        只是从上到下排。槽位号放在最前面，因为 --slot a 才是路由锚点。
+        """
+        card = tk.Frame(parent, bg=self.c_card, highlightbackground=self.c_border, highlightthickness=1, padx=12, pady=4)
+        card.grid(row=row, column=0, sticky="ew", padx=(0, 8), pady=2)
+
+        # 第一行：状态点 + [槽位号] + 会话名
+        top = tk.Frame(card, bg=self.c_card)
+        top.pack(fill="x")
 
         color = "#6e7681"
-        status_text = " (未绑定会话)"
+        status_text = " 未绑定"
         sid = ""
         if s:
             sid = s.get("id") or "none"
@@ -1431,69 +1499,81 @@ class BridgeMonitorApp(tk.Tk):
             status_text = ""
             if s.get("software") == "codex" and quota.get("codex", {}).get("available") is False:
                 color = self.c_yellow
-                status_text = " (休眠中)"
+                status_text = " 休眠中"
             # active 只表示「该槽位登记了这个会话」，不代表窗口开着。
             # Antigravity 的 foreground 才是真实前台状态：只有 foreground=true 的那个
             # 对话在界面里打开着，其余登记过的会话虽然 active，但收不到消息（只能进信箱）。
             if sw == "agy" and s.get("foreground") is not True:
                 color = self.c_yellow
-                status_text = " (休眠中)"
+                status_text = " 休眠中"
 
-        dot = tk.Label(left, text="●", font=(FONT_FAMILY, 11), bg=self.c_card, fg=color)
-        dot.pack(side="left", padx=(0, 8))
-        name = tk.Label(
-            left, text=f"{label}{status_text}", font=(FONT_FAMILY, 11, "bold"),
-            bg=self.c_card, fg=self.c_fg,
-        )
-        name.pack(side="left")
+        tk.Label(top, text="\u25cf", font=(FONT_FAMILY, 8), bg=self.c_card, fg=color).pack(side="left", padx=(0, 4))
 
-        right = tk.Frame(card, bg=self.c_card)
-        right.pack(side="right")
+        # 槽位号前置，和命令行 --slot 对齐
+        tk.Label(
+            top, text=f"[{slot or '默认'}]", font=(FONT_FAMILY, 9, "bold"),
+            bg=self.c_card, fg=self.c_blue if named_slot else self.c_dim,
+        ).pack(side="left", padx=(0, 5))
 
-        short_id = sid[:12] + "..." if len(sid) > 12 else (sid or "未绑定")
+        title = (s.get("name") if s and s.get("name") else None) or (f"{sw} {cat} {slot}" if named_slot else f"{sw} {cat}")
+        tk.Label(
+            top, text=title, font=(FONT_FAMILY, 9), bg=self.c_card, fg=self.c_fg, anchor="w",
+        ).pack(side="left")
+        if status_text:
+            tk.Label(
+                top, text=status_text, font=(FONT_FAMILY, 8),
+                bg=self.c_card, fg=color,
+            ).pack(side="left")
+
+        # 第二行：操作按钮
+        btns = tk.Frame(card, bg=self.c_card)
+        btns.pack(fill="x", pady=(2, 0))
+
+        short_id = sid[:8] + "…" if len(sid) > 8 else (sid or "未绑定")
         btn_id = tk.Button(
-            right, text=f"ID: {short_id}", font=(FONT_FAMILY, 10), bg="#0d1117", fg=self.c_blue,
+            btns, text=short_id, font=(FONT_FAMILY, 9), bg="#0d1117", fg=self.c_blue,
             activebackground=self.c_blue, activeforeground="#ffffff",
             relief="flat", highlightbackground=self.c_border, highlightthickness=1,
-            padx=10, pady=2, cursor="hand2",
+            padx=8, pady=0, cursor="hand2",
         )
         if sid:
             btn_id.config(command=lambda id_val=sid: self.copy_text(id_val, f"✓ 会话 ID [{id_val[:8]}...] 已成功复制！"))
-        btn_id.pack(side="left", padx=(0, 8))
+        btn_id.pack(side="left", padx=(0, 5))
 
         prompt_txt = PROMPTS.get(f"{sw}-{cat}", "")
         if named_slot:
             # 命名槽位要有能分清 a / b 的提示词，否则新会话不知道自己是谁。
             # 路径不写死盘符：面板在开发目录与发布包里都能跑。
             prompt_txt = (
-                f"你是 {sw} 的 {cat} 分类下槽位 {slot} 的会话，注册名就是 {label}。"
-                f"请阅读本目录下的 README.md 与 registry.json，"
-                f"你的条目在 {sw} / {cat} / {slot} 下。先查自己信箱有无积压："
-                f"node relay.mjs --receive {sw} --category {cat} --slot {slot}，"
-                f"然后向旧会话索要任务进展，完成交接后更新自身为活跃会话。"
+                f"你是 {sw} 的 {cat} 分类下槽位 {slot} 的会话，注册名就叫 {title}。"
+                f"请先读本目录下的 docs/relay-quickstart.md，五分钟读完，"
+                f"重点看「投不出去会怎样」那一节：消息投不出去会自动进信箱等你来取，不会丢，也不要重发。"
+                f"你的条目在 {sw} / {cat} / {slot} 下。拿到自己的会话 id 后执行 "
+                f"postgull receive --to {sw}-{cat}-{slot} 查有无积压，"
+                f"再执行 postgull session add --software {sw} --category {cat} --alias {sw}-{cat}-{slot} --id <你的id> 登记自己。"
             )
         btn_new = tk.Button(
-            right, text="新对话", font=(FONT_FAMILY, 10, "bold"),
+            btns, text="新对话", font=(FONT_FAMILY, 9, "bold"),
             bg=self.c_btn, fg=self.c_fg, activebackground=self.c_blue, activeforeground="#ffffff",
             relief="flat", highlightbackground=self.c_border, highlightthickness=1,
-            padx=12, pady=2, cursor="hand2",
+            padx=10, pady=1, cursor="hand2",
             command=lambda p=prompt_txt: self.copy_text(p, "✓ 新对话替换提示词已成功复制！"),
         )
-        btn_new.pack(side="left", padx=(0, 8 if named_slot else 0))
+        btn_new.pack(side="left", padx=(0, 6 if named_slot else 0))
 
         if named_slot:
             tk.Button(
-                right, text="改名", font=(FONT_FAMILY, 10), bg=self.c_btn, fg=self.c_fg,
+                btns, text="改名", font=(FONT_FAMILY, 9), bg=self.c_btn, fg=self.c_dim,
                 activebackground=self.c_blue, activeforeground="#ffffff",
                 relief="flat", highlightbackground=self.c_border, highlightthickness=1,
-                padx=10, pady=2, cursor="hand2",
-                command=lambda sw_=sw, cn=cat, sl=slot, lb=label: self.on_rename_slot(sw_, cn, sl, lb),
-            ).pack(side="left", padx=(0, 8))
+                padx=8, pady=1, cursor="hand2",
+                command=lambda sw_=sw, cn=cat, sl=slot, lb=title: self.on_rename_slot(sw_, cn, sl, lb),
+            ).pack(side="left", padx=(0, 6))
             tk.Button(
-                right, text="删除", font=(FONT_FAMILY, 10), bg=self.c_btn, fg=self.c_red,
+                btns, text="删除", font=(FONT_FAMILY, 9), bg=self.c_btn, fg=self.c_red,
                 activebackground=self.c_red, activeforeground="#ffffff",
                 relief="flat", highlightbackground=self.c_border, highlightthickness=1,
-                padx=10, pady=2, cursor="hand2",
+                padx=8, pady=1, cursor="hand2",
                 command=lambda sw_=sw, cn=cat, sl=slot: self.on_delete_slot(sw_, cn, sl),
             ).pack(side="left")
 

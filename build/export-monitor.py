@@ -115,6 +115,34 @@ text = text.replace(
 )
 text = text.replace('LAYOUT_SCRIPT', 'LAYOUT_EXE')
 
+# 4c. 槽位提示词里的开发期路径与命令。发布包里这些都要换成 postgull 的说法，
+#     否则会把本机盘符和 node 调用方式带到开源仓库。
+#     提示词正文见 cat_monitor.py 的 build_slot_card，那里写的是完整绝对路径。
+text = re.sub(
+    r'请先读 [A-Za-z]:\\\\[^"]*?\\\\docs\\\\relay-quickstart\.md',
+    '请先读本目录下的 docs/relay-quickstart.md',
+    text,
+)
+text = re.sub(
+    r'node [A-Za-z]:\\\\[^"]*?\\\\relay\.mjs --receive \{sw\} --category \{cat\} --slot \{slot\}',
+    'postgull receive --to {sw}-{cat}-{slot}',
+    text,
+)
+text = re.sub(
+    r'node [A-Za-z]:\\\\[^"]*?\\\\registry\.mjs tag \{sw\} \{cat\} <你的id>',
+    'postgull session add --software {sw} --category {cat} --alias {sw}-{cat}-{slot} --id <你的id>',
+    text,
+)
+# session add 没有 --slot 旗标，槽位靠 alias 与 layout 的顺序对齐，
+# 所以上面替换后要把尾巴上的 --slot 去掉，否则这条命令一定报错。
+text = text.replace(
+    '--alias {sw}-{cat}-{slot} --id <你的id> \\"{title}\\" --slot {slot} 登记自己。',
+    '--alias {sw}-{cat}-{slot} --id <你的id> 登记自己。',
+)
+# 兜底：把提示词里剩下的 relay.mjs / registry.mjs 调用统一换成 postgull。
+text = re.sub(r'node [A-Za-z]:\\\\[^"\n]*?\\\\relay\.mjs', 'postgull', text)
+text = re.sub(r'node [A-Za-z]:\\\\[^"\n]*?\\\\registry\.mjs', 'postgull', text)
+
 # 5. 兜底检查。任何残留都报出来，不静默通过。
 problems = []
 
@@ -126,6 +154,14 @@ for i, line in enumerate(text.splitlines(), 1):
 for i, line in enumerate(text.splitlines(), 1):
     if 'RELAY_SCRIPT' in line:
         problems.append((i, '残留 relay 引用', line.strip()[:110]))
+    # 注释里提到 relay.mjs 属于说明性文字，不算残留；只看代码行。
+    stripped = line.strip()
+    if 'relay.mjs' in line and not stripped.startswith('#'):
+        problems.append((i, '残留 relay.mjs', line.strip()[:110]))
+    if 'registry.mjs' in line and not stripped.startswith('#'):
+        problems.append((i, '残留 registry.mjs', line.strip()[:110]))
+    if '多方软件桥接' in line:
+        problems.append((i, '开发目录', line.strip()[:110]))
 
 if problems:
     print('仍有问题，请人工处理：')
