@@ -21,6 +21,11 @@ if len(sys.argv) < 2:
 
 SRC = pathlib.Path(sys.argv[1])
 REPO = pathlib.Path(__file__).resolve().parent.parent
+
+# 开发目录的目录名，用来兜底检查产物里有没有漏掉它。
+# 写成转义而不是原字面量，是因为这个脚本本身要入库，
+# 直接写出来等于把开发目录名留在了发布包里。
+DEV_DIR_NAME = '\u591a\u65b9\u8f6f\u4ef6\u6865\u63a5'
 DST = pathlib.Path(sys.argv[2]) if len(sys.argv) > 2 else REPO / 'monitor' / 'cat_monitor.py'
 
 text = SRC.read_text(encoding='utf-8')
@@ -160,7 +165,7 @@ for i, line in enumerate(text.splitlines(), 1):
         problems.append((i, '残留 relay.mjs', line.strip()[:110]))
     if 'registry.mjs' in line and not stripped.startswith('#'):
         problems.append((i, '残留 registry.mjs', line.strip()[:110]))
-    if '多方软件桥接' in line:
+    if DEV_DIR_NAME and DEV_DIR_NAME in line:
         problems.append((i, '开发目录', line.strip()[:110]))
 
 if problems:

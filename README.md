@@ -234,17 +234,33 @@ When a message is delayed, PostGull avoids silent failures and outputs the exact
 
 #### Antigravity needs a debug port / Antigravity 必须带调试端口
 
-Antigravity can only be injected over the Chrome DevTools Protocol, which exists only if the app was started with `--remote-debugging-port`. A window that is visibly open still cannot receive anything without that flag, so start it like this:
+Antigravity can only be injected over the Chrome DevTools Protocol, which exists only if the app was started with `--remote-debugging-port`. A window that is visibly open still cannot receive anything without that flag.
 
-Antigravity 只能通过 CDP 注入，而这个协议只在启动时带 `--remote-debugging-port` 才会开启。窗口开着但没带这个参数，一样收不到消息。这样启动：
+Antigravity 只能通过 CDP 注入，而这个协议只在启动时带 `--remote-debugging-port` 才会开启。窗口开着但没带这个参数，一样收不到消息。
+
+The repo ships a launcher that adds exactly that one flag and nothing else. Double-click it, or run:
+
+仓库里带了一个启动脚本，只负责补这一个参数，其它一概不管。双击它，或者：
+
+```bat
+start-antigravity.bat
+```
+
+If Antigravity lives somewhere unusual, pass the path: `start-antigravity.bat "C:\path\to\Antigravity.exe"`. The script refuses to run when Antigravity is already open, because the flag only applies on a fresh start. Quit the app first, then run it.
+
+如果 Antigravity 装在非常规位置，把路径传进去：`start-antigravity.bat "C:\path\to\Antigravity.exe"`。已开着的时候脚本会拒绝执行，因为这个参数只在全新启动时生效，要先退出再跑。
+
+Equivalently, from any shortcut of your own:
+
+等价的，用你自己的快捷方式也行：
 
 ```powershell
 Antigravity.exe --remote-debugging-port=9222
 ```
 
-PostGull finds the port automatically, in this order: the `DevToolsActivePort` file, the `POSTGULL_CDP_PORT` environment variable, then a scan of the ports the Antigravity processes are actually listening on. A port counts as CDP only if `/json/version` returns a JSON body with a `Browser` field, so the app's own internal services are never mistaken for it.
+PostGull finds the port automatically, in this order: the `DevToolsActivePort` file, the `POSTGULL_CDP_PORT` environment variable, then a scan of the ports the Antigravity processes are actually listening on. A port counts as CDP only if `/json/version` returns a JSON body with a `Browser` field, so the app's own internal services are never mistaken for it. You do not configure a port or an address anywhere.
 
-PostGull 会自动找到端口，顺序是：先读 `DevToolsActivePort` 文件，再看 `POSTGULL_CDP_PORT` 环境变量，最后扫 Antigravity 各进程实际监听的端口。判定标准是 `/json/version` 返回带 `Browser` 字段的 JSON，所以不会把应用自己的内部服务当成 CDP。
+PostGull 会自动找到端口，顺序是：先读 `DevToolsActivePort` 文件，再看 `POSTGULL_CDP_PORT` 环境变量，最后扫 Antigravity 各进程实际监听的端口。判定标准是 `/json/version` 返回带 `Browser` 字段的 JSON，所以不会把应用自己的内部服务当成 CDP。端口和地址都不需要你配。
 
 When no CDP port is found, the error names the real cause rather than claiming the conversation is closed:
 

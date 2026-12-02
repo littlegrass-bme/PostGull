@@ -23,6 +23,7 @@ The message goes to `queue/<alias>.jsonl` and stays there with status `pending`.
 Typical reasons:
 
 - The Antigravity conversation is not open in the UI. CDP can only inject into an open page, this is a hard limit.
+- Antigravity was started without a debug port. Run `start-antigravity.bat` from the repo root instead of the normal icon, then send again. This only works on a fresh start, so quit Antigravity first.
 - The Codex quota is exhausted.
 - The injection happened but the other side never confirmed acceptance.
 

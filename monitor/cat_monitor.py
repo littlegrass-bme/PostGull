@@ -1318,6 +1318,8 @@ class BridgeMonitorApp(tk.Tk):
         for w in self.tree_frame.winfo_children():
             w.destroy()
         self.card_refs = []
+        # 单行卡片建完后统一回填标题截断长度，见 _apply_title_fit。
+        self._title_fixups = []
 
         # 先按软件归拢：layout 声明的顺序优先，未声明的按出现顺序追加
         order = ["dsh", "codex", "agy"]
@@ -1452,7 +1454,44 @@ class BridgeMonitorApp(tk.Tk):
                     )
 
         self.tree_frame.update_idletasks()
+        self._apply_title_fit()
+        self.tree_frame.update_idletasks()
         self.tree_canvas.configure(scrollregion=self.tree_canvas.bbox("all"))
+
+    def _apply_title_fit(self):
+        """标题按剩余空间截断，只在真的放不下时动手。
+
+        单行排布下按钮是固定宽度，名字要让位。做法是先让 Tk 把整行按「全名」摆一次，
+        量出除标题外实际占了多少宽度，剩余才是标题预算。不要自己累加 reqwidth 加 padx，
+        那样会把 pack 内边距算两遍，导致预算偏小而把好名字截成省略号。
+        """
+        try:
+            f = tkfont.Font(family=FONT_FAMILY, size=9)
+        except Exception:
+            return
+        ELL = "…"
+        for label, full, line, card in self._title_fixups:
+            try:
+                # 用「整行请求宽度 − 标题自身请求宽度」得到其他元素占的固定宽度。
+                # 不能用 winfo_x/w info_width：先按全名摆一次时整行会溢出，
+                # 那一刻的坐标已经不是正常布局，算出来的预算偏小，
+                # 名字会被截成只有一个省略号。reqwidth 不受溢出影响。
+                label.config(text=full)
+                line.update_idletasks()
+                avail = card.winfo_width() - 2 * int(card.cget("padx")) - 2 * int(card.cget("highlightthickness"))
+                others = line.winfo_reqwidth() - label.winfo_reqwidth()
+                budget = avail - others - 4
+                if budget <= 0:
+                    label.config(text=ELL)
+                    continue
+                if f.measure(full) <= budget:
+                    continue
+                text = full
+                while text and f.measure(text + ELL) > budget:
+                    text = text[:-1]
+                label.config(text=(text + ELL) if text else ELL)
+            except Exception:
+                continue
 
     def _cat_col_width(self, sessions, layout):
         """分类列宽度按最长分类名动态算，最小 140 px。
@@ -1478,15 +1517,15 @@ class BridgeMonitorApp(tk.Tk):
         return max(CAT_COL_WIDTH, min(widest + 12, 260))
 
     def build_slot_card(self, parent, row, sw, cat, slot, s, quota, named_slot):
-        """一个槽位一张卡，纵向堆叠，每张占满整行宽度。
+        """一个槽位一张卡，横向堆叠，每张占满整行宽度，卡片内所有元素单行排布。
 
-        排版按用户意见定：多槽位的分类里卡片不缩成半宽，与单槽位分类同尺寸，
-        只是从上到下排。槽位号放在最前面，因为 --slot a 才是路由锚点。
+        用户要求卡片里不要换行，一行放完：状态点、槽位号、会话名、ID 按钮、
+        操作按钮全部并排。槽位号放在最前面，因为 --slot a 才是路由锚点。
         """
-        card = tk.Frame(parent, bg=self.c_card, highlightbackground=self.c_border, highlightthickness=1, padx=12, pady=4)
+        card = tk.Frame(parent, bg=self.c_card, highlightbackground=self.c_border, highlightthickness=1, padx=10, pady=3)
         card.grid(row=row, column=0, sticky="ew", padx=(0, 8), pady=2)
 
-        # 第一行：状态点 + [槽位号] + 会话名
+        # 单行容器：所有元素都在这一个 Frame 里并排，不再分两行。
         top = tk.Frame(card, bg=self.c_card)
         top.pack(fill="x")
 
@@ -1516,29 +1555,33 @@ class BridgeMonitorApp(tk.Tk):
         ).pack(side="left", padx=(0, 5))
 
         title = (s.get("name") if s and s.get("name") else None) or (f"{sw} {cat} {slot}" if named_slot else f"{sw} {cat}")
-        tk.Label(
+        title_label = tk.Label(
             top, text=title, font=(FONT_FAMILY, 9), bg=self.c_card, fg=self.c_fg, anchor="w",
-        ).pack(side="left")
+        )
+        title_label.pack(side="left")
+        # 单行排布要求所有元素并排，标题就必须能让位。
+        # 先按全名放，等整棵树建完再用可用宽度回填截断，避免这里猜宽度。
+        self._title_fixups.append((title_label, title, top, card))
         if status_text:
             tk.Label(
                 top, text=status_text, font=(FONT_FAMILY, 8),
                 bg=self.c_card, fg=color,
             ).pack(side="left")
 
-        # 第二行：操作按钮
-        btns = tk.Frame(card, bg=self.c_card)
-        btns.pack(fill="x", pady=(2, 0))
-
-        short_id = sid[:8] + "…" if len(sid) > 8 else (sid or "未绑定")
+        # ID 按钮接在名字后面，同一行。
+        # 单行空间紧张，只显示前 6 位；完整 id 点一下就复制，不必铺满。
+        # 字号用 8 而不是 9：200% 缩放下 9 号按钮一个就要 130px 以上，
+        # 三个操作按钮加 ID 撑满整行，名字只剩几十像素，会被截成一个省略号。
+        short_id = (sid[:4] + "\u2026") if len(sid) > 4 else (sid or "未绑定")
         btn_id = tk.Button(
-            btns, text=short_id, font=(FONT_FAMILY, 9), bg="#0d1117", fg=self.c_blue,
+            top, text=short_id, font=(FONT_FAMILY, 8), bg="#0d1117", fg=self.c_blue,
             activebackground=self.c_blue, activeforeground="#ffffff",
             relief="flat", highlightbackground=self.c_border, highlightthickness=1,
-            padx=8, pady=0, cursor="hand2",
+            padx=4, pady=0, cursor="hand2",
         )
         if sid:
             btn_id.config(command=lambda id_val=sid: self.copy_text(id_val, f"✓ 会话 ID [{id_val[:8]}...] 已成功复制！"))
-        btn_id.pack(side="left", padx=(0, 5))
+        btn_id.pack(side="left", padx=(6, 3))
 
         prompt_txt = PROMPTS.get(f"{sw}-{cat}", "")
         if named_slot:
@@ -1553,27 +1596,27 @@ class BridgeMonitorApp(tk.Tk):
                 f"再执行 postgull session add --software {sw} --category {cat} --alias {sw}-{cat}-{slot} --id <你的id> 登记自己。"
             )
         btn_new = tk.Button(
-            btns, text="新对话", font=(FONT_FAMILY, 9, "bold"),
+            top, text="新建", font=(FONT_FAMILY, 8, "bold"),
             bg=self.c_btn, fg=self.c_fg, activebackground=self.c_blue, activeforeground="#ffffff",
             relief="flat", highlightbackground=self.c_border, highlightthickness=1,
-            padx=10, pady=1, cursor="hand2",
+            padx=8, pady=0, cursor="hand2",
             command=lambda p=prompt_txt: self.copy_text(p, "✓ 新对话替换提示词已成功复制！"),
         )
-        btn_new.pack(side="left", padx=(0, 6 if named_slot else 0))
+        btn_new.pack(side="left", padx=(0, 4))
 
         if named_slot:
             tk.Button(
-                btns, text="改名", font=(FONT_FAMILY, 9), bg=self.c_btn, fg=self.c_dim,
+                top, text="改名", font=(FONT_FAMILY, 8), bg=self.c_btn, fg=self.c_dim,
                 activebackground=self.c_blue, activeforeground="#ffffff",
                 relief="flat", highlightbackground=self.c_border, highlightthickness=1,
-                padx=8, pady=1, cursor="hand2",
+                padx=6, pady=0, cursor="hand2",
                 command=lambda sw_=sw, cn=cat, sl=slot, lb=title: self.on_rename_slot(sw_, cn, sl, lb),
-            ).pack(side="left", padx=(0, 6))
+            ).pack(side="left", padx=(0, 4))
             tk.Button(
-                btns, text="删除", font=(FONT_FAMILY, 9), bg=self.c_btn, fg=self.c_red,
+                top, text="删除", font=(FONT_FAMILY, 8), bg=self.c_btn, fg=self.c_red,
                 activebackground=self.c_red, activeforeground="#ffffff",
                 relief="flat", highlightbackground=self.c_border, highlightthickness=1,
-                padx=8, pady=1, cursor="hand2",
+                padx=6, pady=0, cursor="hand2",
                 command=lambda sw_=sw, cn=cat, sl=slot: self.on_delete_slot(sw_, cn, sl),
             ).pack(side="left")
 
