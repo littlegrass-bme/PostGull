@@ -38,14 +38,8 @@ ICO_PATH = os.path.join(BASE_DIR, "assets", "logo.ico")
 # 而 iconbitmap 在部分环境会被忽略，所以两条路都准备一份。
 LOGO_SMALL = os.path.join(BASE_DIR, "assets", "logo-28.png")
 LOGO_LARGE = os.path.join(BASE_DIR, "assets", "logo-64.png")
-# 投递走同目录下的 postgull.exe。它接受与开发期 relay.mjs 等价的参数：
-#   postgull send --to X --from Y --summary Z --encoding base64  (正文走 stdin)
-#   postgull flush <软件> --category <类别>
-POSTGULL_EXE = os.path.join(BASE_DIR, "postgull.exe")
-# 布局编辑走 postgull.exe layout，旗标与开发期 layout.mjs 同名：
-#   postgull layout add-category --software dsh --category work
-#   postgull layout add-slot --software dsh --category work --slot a
-LAYOUT_EXE = POSTGULL_EXE
+RELAY_SCRIPT = os.path.join(BASE_DIR, "relay.mjs")
+LAYOUT_SCRIPT = os.path.join(BASE_DIR, "layout.mjs")
 
 FONT_FAMILY = "Microsoft YaHei UI"
 
@@ -53,12 +47,12 @@ FONT_FAMILY = "Microsoft YaHei UI"
 CAT_COL_WIDTH = 132
 
 PROMPTS = {
-    "dsh-bridge": "你是 dsh 的全新 bridge 跨软件桥接会话。请先读 本目录下的 README.md 与 registry.json，向旧 DSH Bridge 索要当前通信现状与启动提示词，完成自检后更新自身为活跃会话。",
-    "dsh-work": "你是 dsh 的全新 work 任务对话。请先读 本目录下的 README.md 与 registry.json，向旧 DSH Work 索要任务进展与启动提示词，完成交接后更新自身为活跃会话。",
-    "codex-bridge": "你是 codex 的全新 bridge 跨软件桥接会话。请先读 本目录下的 README.md 与 registry.json，向旧 codex Bridge（registry.json 里 codex / bridge 的上任会话，不是 dsh）索要通信现状与启动提示词，完成自检后更新自身为活跃会话。",
-    "codex-work": "你是 codex 的全新 work 任务对话。请先读 本目录下的 README.md 与 registry.json，向旧 codex Work（registry.json 里 codex / work 的上任会话，不是 dsh）索要任务进展与启动提示词，完成交接后更新自身为活跃会话。",
-    "agy-bridge": "你是 agy 的全新 bridge 跨软件桥接会话。请先读 本目录下的 README.md 与 registry.json，向旧 agy Bridge（registry.json 里 agy / bridge 的上任会话，不是 dsh）索要通信现状与启动提示词，保持界面打开后更新自身为活跃会话。",
-    "agy-work": "你是 agy 的全新 work 任务对话。请先读 本目录下的 README.md 与 registry.json，向旧 agy Work（registry.json 里 agy / work 的上任会话，不是 dsh）索要任务进展与启动提示词，完成交接后更新自身为活跃会话。"
+    "dsh-bridge": "你是 dsh 的全新 bridge 跨软件桥接会话。请先读 本目录下的 docs/relay-quickstart.md（信箱怎么用，五分钟读完），再读 本目录下的 README.md 与 本目录下的 registry.json，向旧 DSH Bridge 索要当前通信现状与启动提示词，完成自检后更新自身为活跃会话。",
+    "dsh-work": "你是 dsh 的全新 work 任务对话。请先读 本目录下的 docs/relay-quickstart.md（信箱怎么用，五分钟读完），再读 本目录下的 README.md 与 本目录下的 registry.json，向旧 DSH Work 索要任务进展与启动提示词，完成交接后更新自身为活跃会话。",
+    "codex-bridge": "你是 codex 的全新 bridge 跨软件桥接会话。请先读 本目录下的 docs/relay-quickstart.md（信箱怎么用，五分钟读完），再读 本目录下的 README.md 与 本目录下的 registry.json，向旧 codex Bridge（registry.json 里 codex / bridge 的上任会话，不是 dsh）索要通信现状与启动提示词，完成自检后更新自身为活跃会话。",
+    "codex-work": "你是 codex 的全新 work 任务对话。请先读 本目录下的 docs/relay-quickstart.md（信箱怎么用，五分钟读完），再读 本目录下的 README.md 与 本目录下的 registry.json，向旧 codex Work（registry.json 里 codex / work 的上任会话，不是 dsh）索要任务进展与启动提示词，完成交接后更新自身为活跃会话。",
+    "agy-bridge": "你是 agy 的全新 bridge 跨软件桥接会话。请先读 本目录下的 docs/relay-quickstart.md（信箱怎么用，五分钟读完），再读 本目录下的 README.md 与 本目录下的 registry.json，向旧 agy Bridge（registry.json 里 agy / bridge 的上任会话，不是 dsh）索要通信现状与启动提示词，保持界面打开后更新自身为活跃会话。",
+    "agy-work": "你是 agy 的全新 work 任务对话。请先读 本目录下的 docs/relay-quickstart.md（信箱怎么用，五分钟读完），再读 本目录下的 README.md 与 本目录下的 registry.json，向旧 agy Work（registry.json 里 agy / work 的上任会话，不是 dsh）索要任务进展与启动提示词，完成交接后更新自身为活跃会话。"
 }
 
 def normalize_name(raw_name):
@@ -234,6 +228,9 @@ class MessageDetailDialog(tk.Toplevel):
     def __init__(self, parent, item, on_rejected_callback=None, on_deleted_callback=None):
         super().__init__(parent)
         self.title("信箱消息详情与处置")
+        # master/app 记一份：手动投递要读面板的 all_queue_items 与 lbl_footer。
+        # Toplevel.master 是 Tk 的构造参数名，不能靠它，单独存 app。
+        self.app = parent
         self.item = item
         self.on_rejected_callback = on_rejected_callback
         self.on_deleted_callback = on_deleted_callback
@@ -361,6 +358,19 @@ class MessageDetailDialog(tk.Toplevel):
         )
         btn_reject.pack(side="right")
 
+        # 手动补投：只投这一条，不必等自动派发。
+        # 放在打回按钮左边，莫兰蒂绿（低饱和、带灰的墨绿），与红色的打回形成
+        # 一进一出的对照。莫兰蒂绿不走 c_green（那是状态色，偏亮），单独给值。
+        MORANDI_GREEN = "#6b8f71"
+        MORANDI_GREEN_HOVER = "#7fa186"
+        self.btn_flash_one = tk.Button(
+            input_row, text="⚡ 手动投递", font=(FONT_FAMILY, 10, "bold"),
+            bg=MORANDI_GREEN, fg="#ffffff", activebackground=MORANDI_GREEN_HOVER,
+            activeforeground="#ffffff", relief="flat", padx=14, pady=4, cursor="hand2",
+            command=self.confirm_flush_one
+        )
+        self.btn_flash_one.pack(side="right", padx=(0, 10))
+
         # 直接删除：不打回、不通知发送方，直接从信箱丢掉。
         # 打回适合「发错目标，要让对方知道」，删除适合「这条本来就是多余的」。
         del_row = tk.Frame(reject_card, bg=self.c_card)
@@ -418,6 +428,82 @@ class MessageDetailDialog(tk.Toplevel):
             self.on_deleted_callback(self.item)
         self.destroy()
 
+    def confirm_flush_one(self):
+        """手动把这一条投出去，单独调 relay --flush 到它所属的队列。
+
+        不用面板的自动派发路径（那是按「软件-类别」整队投），因为人点这条
+        只期待这条走。flush 会把同队列 pending 一起投，这是 relay 的语义，
+        所以确认框里写明条数与去向，避免误投。
+        """
+        item = self.item
+        token = item.get("token", "未知")
+        to_raw = str(item.get("to", "") or "")
+        # to 形如 dsh/work#a 或 agy/work
+        m = re.match(r'^([a-z]+)/([a-z0-9_]+)(?:#([a-z0-9_]+))?$', to_raw.strip(), re.I)
+        if not m:
+            messagebox.showerror("无法投递", f"收件方格式不认识: {to_raw}\n应形如 dsh/work#a", parent=self)
+            return
+        sw, cat, slot = m.group(1).lower(), m.group(2).lower(), (m.group(3) or '').lower()
+
+        # 同队列里还有几条 pending，一并告知
+        same_q = 0
+        for it in (getattr(self.app, "all_queue_items", None) or []):
+            if str(it.get("to", "")).strip() == to_raw.strip():
+                same_q += 1
+
+        confirm_text = (
+            f"把这条投出去吗？\n\n"
+            f"凭证: {token}\n"
+            f"收件方: {to_raw}\n"
+            f"该队列当前待投: {max(same_q, 1)} 条（flush 会一起投）\n\n"
+            f"投不出去（对方没开窗口、额度未恢复）时消息留在信箱，不会丢。"
+        )
+        if not messagebox.askyesno("确认手动投递", confirm_text, parent=self):
+            return
+
+        cmd = ["node", RELAY_SCRIPT, "--flush", sw, "--category", cat]
+        if slot:
+            cmd += ["--slot", slot]
+
+        self.btn_flash_one.config(state="disabled", text="投递中…")
+
+        def work():
+            try:
+                res = subprocess.run(
+                    cmd, capture_output=True, text=True, encoding="utf-8", errors="ignore",
+                    timeout=180,
+                    creationflags=subprocess.CREATE_NO_WINDOW if sys.platform == "win32" else 0,
+                )
+                out = ((res.stdout or "") + (res.stderr or "")).strip()
+                # 0 = 投出去了或信箱本来就空；3 = 对方没开，属正常等待；其他 = 失败
+                self.after(0, lambda: self._on_flush_one_done(res.returncode, out))
+            except Exception as e:
+                self.after(0, lambda: self._on_flush_one_done(-1, str(e)))
+
+        threading.Thread(target=work, daemon=True).start()
+
+    def _on_flush_one_done(self, code, out):
+        parent = self.app
+        if code == 0:
+            msg = "✓ 已投递"
+            color = parent.c_green
+        elif code == 3:
+            msg = "⏸ 对方未激活，消息仍留信箱"
+            color = parent.c_yellow
+        else:
+            msg = "✗ 投递失败，消息仍留信箱"
+            color = parent.c_red
+        first = out.splitlines()[-1] if out else ""
+        parent.lbl_footer.config(text=f"{msg}  {first}"[:160], fg=color)
+        parent.copy_text("", msg)
+        # 失败也刷新：队列可能被别的进程动过，强制重画更安全
+        parent._last_rendered_fingerprint = ""
+        parent.scan_queue()
+        try:
+            self.destroy()
+        except Exception:
+            pass
+
 class BridgeMonitorApp(tk.Tk):
     def __init__(self):
         super().__init__()
@@ -466,6 +552,9 @@ class BridgeMonitorApp(tk.Tk):
                 self._icon_ref = big  # 留住引用，否则会被回收，图标变空白
             except Exception:
                 pass
+        if os.path.exists(ICO_PATH):
+            self._apply_win32_icon(ICO_PATH)
+            self.after(200, lambda: self._apply_win32_icon(ICO_PATH))
         if os.path.exists(LOGO_SMALL):
             try:
                 self._logo_img = tk.PhotoImage(file=LOGO_SMALL)
@@ -488,6 +577,46 @@ class BridgeMonitorApp(tk.Tk):
         self.setup_ui()
         self.poll_data()
 
+    def _apply_win32_icon(self, ico_path):
+        """通过 Win32 LoadImageW + WM_SETICON 显式绑定任务栏大小图标，防止回退成系统默认图标。"""
+        try:
+            from ctypes import wintypes
+            self.update_idletasks()
+            hwnd = int(self.wm_frame(), 16)
+            if not hwnd:
+                return
+            user32 = ctypes.windll.user32
+            user32.LoadImageW.restype = wintypes.HANDLE
+            user32.LoadImageW.argtypes = [
+                wintypes.HINSTANCE, wintypes.LPCWSTR, wintypes.UINT,
+                ctypes.c_int, ctypes.c_int, wintypes.UINT,
+            ]
+            user32.SendMessageW.restype = ctypes.c_ssize_t
+            user32.SendMessageW.argtypes = [
+                wintypes.HWND, wintypes.UINT, wintypes.WPARAM, wintypes.LPARAM,
+            ]
+            IMAGE_ICON = 1
+            LR_LOADFROMFILE = 0x0010
+            WM_SETICON = 0x0080
+            ICON_SMALL = 0
+            ICON_BIG = 1
+
+            cx_big = user32.GetSystemMetrics(11) or 32
+            cy_big = user32.GetSystemMetrics(12) or 32
+            cx_sm = user32.GetSystemMetrics(49) or 16
+            cy_sm = user32.GetSystemMetrics(50) or 16
+
+            h_big = user32.LoadImageW(None, ico_path, IMAGE_ICON, cx_big, cy_big, LR_LOADFROMFILE)
+            h_sm = user32.LoadImageW(None, ico_path, IMAGE_ICON, cx_sm, cy_sm, LR_LOADFROMFILE)
+            if h_big:
+                user32.SendMessageW(hwnd, WM_SETICON, ICON_BIG, h_big)
+                self._hicon_big = h_big
+            if h_sm:
+                user32.SendMessageW(hwnd, WM_SETICON, ICON_SMALL, h_sm)
+                self._hicon_sm = h_sm
+        except Exception:
+            pass
+
     def setup_ui(self):
         # 1. 顶部 Header
         header = tk.Frame(self, bg=self.c_bg, padx=24, pady=14)
@@ -501,20 +630,12 @@ class BridgeMonitorApp(tk.Tk):
             tk.Label(tbox, image=self._logo_img, bg=self.c_bg).pack(side="left", padx=(0, 10))
         tk.Label(tbox, text="PostGull 信鸥", font=(FONT_FAMILY, 16, "bold"), bg=self.c_bg, fg=self.c_blue).pack(side="left")
         
-        right_ctrl = tk.Frame(header, bg=self.c_bg)
-        right_ctrl.pack(side="right")
-        
-        sleep_box = tk.Frame(right_ctrl, bg=self.c_card, highlightbackground=self.c_border, highlightthickness=1, padx=12, pady=4)
-        sleep_box.pack(side="left", padx=(0, 14))
-        
-        self.lbl_sleep_text = tk.Label(sleep_box, text="人类在线", font=(FONT_FAMILY, 10, "bold"), bg=self.c_card, fg=self.c_fg)
-        self.lbl_sleep_text.pack(side="left", padx=(0, 8))
-        
-        self.switch_sleep = IOSSwitch(sleep_box, width=50, height=26, bg_color=self.c_card, on_change=self.on_human_sleep_toggle)
-        self.switch_sleep.pack(side="left")
-        
-        self.lbl_pill = tk.Label(right_ctrl, text="● 0% CPU/GPU", font=(FONT_FAMILY, 11, "bold"), bg="#1a2e20", fg=self.c_green, padx=12, pady=4)
-        self.lbl_pill.pack(side="left")
+        # 右上角已清空：人类休眠开关、AI 三按钮全部移除。
+        # 人类休眠仍可在 registry.json 的 humanSleeping 字段里设，改完下次轮询生效。
+        # 软件级休眠改用软件标题旁的活跃色条，那里同样读写 quota。
+        self.lbl_sleep_text = None
+        self.switch_sleep = None
+        self.btn_ai_sw = {}
         
         # 2. 选项卡导航栏
         tab_nav = tk.Frame(self, bg=self.c_bg, padx=24)
@@ -621,12 +742,12 @@ class BridgeMonitorApp(tk.Tk):
     def on_human_sleep_toggle(self, is_on):
         self.is_human_sleeping = is_on
         if is_on:
-            self.lbl_sleep_text.config(text="🌙 休眠中", fg=self.c_yellow)
+            if self.lbl_sleep_text is not None: self.lbl_sleep_text.config(text="🌙 休眠中", fg=self.c_yellow)
             self.banner_sleeping.pack(fill="x", pady=(0, 8), before=self.tree_wrap)
             toast_msg = "🌙 人类休眠模式已开启：已写入 registry.json"
             note = "人类已入睡/休眠。所有 AI 对话自主推进任务，遇到决策点自行权衡选择最优方案推进，严禁闲置等待人类反馈！务必保持 GPU 推演与大任务连续运转。"
         else:
-            self.lbl_sleep_text.config(text="人类在线", fg=self.c_fg)
+            if self.lbl_sleep_text is not None: self.lbl_sleep_text.config(text="人类在线", fg=self.c_fg)
             self.banner_sleeping.pack_forget()
             toast_msg = "☀️ 人类在线模式已恢复：已更新 registry.json"
             note = "人类已在线。可正常请求用户确认与交互。"
@@ -644,6 +765,152 @@ class BridgeMonitorApp(tk.Tk):
             pass
             
         self.copy_text("", toast_msg)
+
+    def refresh_ai_buttons(self, reg_data=None):
+        """按 registry.json 的 quota 刷新三个 AI 按钮的显示状态。
+
+        绿点 = 可用，灰点 = 休眠。只读，不写文件。
+        """
+        if reg_data is None:
+            try:
+                with open(REG_PATH, "r", encoding="utf-8") as f:
+                    reg_data = json.load(f)
+            except Exception:
+                reg_data = {}
+        quota = reg_data.get("quota", {}) if isinstance(reg_data, dict) else {}
+        for sw, btn in getattr(self, "btn_ai_sw", {}).items():
+            q = quota.get(sw, {})
+            avail = q.get("available", True)
+            if avail is False:
+                until = q.get("exhaustedUntil")
+                tip = f"{sw} 休眠中"
+                if until:
+                    tip += f"，{until[:16]} 恢复"
+                btn.config(text=f"{sw} ●", fg=self.c_yellow, bg=self.c_btn)
+            else:
+                tip = f"{sw} 可用"
+                btn.config(text=f"{sw} ●", fg=self.c_green, bg=self.c_btn)
+            try:
+                btn.configure(command=lambda s=sw: self.toggle_ai_sleep(s))
+            except Exception:
+                pass
+            btn.tooltip = tip
+
+    def toggle_ai_sleep(self, sw):
+        """点一下切换某个软件的休眠/可用，直接写 registry.json 的 quota。<sw>。
+
+        available=false 时 exhaustedUntil 置 null，表示等人手动恢复，
+        避免 relay 到点自动放行、人在不知情的情况下把消息投出去。
+        """
+        try:
+            with open(REG_PATH, "r", encoding="utf-8") as f:
+                reg = json.load(f)
+        except Exception as e:
+            messagebox.showerror("读取失败", f"读 registry.json 失败: {e}", parent=self)
+            return
+
+        q = reg.setdefault("quota", {}).setdefault(sw, {"available": True, "exhaustedUntil": None, "note": ""})
+        cur = q.get("available", True)
+        new_val = not cur
+        if new_val:
+            q["available"] = True
+            q["exhaustedUntil"] = None
+            q["note"] = f"{datetime.now().strftime('%Y-%m-%d %H:%M')} 由面板手动设为可用。"
+            msg = f"☀️ {sw} 已设为可用，可正常投递"
+        else:
+            q["available"] = False
+            q["exhaustedUntil"] = None
+            q["note"] = f"{datetime.now().strftime('%Y-%m-%d %H:%M')} 由面板手动设为休眠，未设自动恢复，需手动改回。"
+            msg = f"🌙 {sw} 已设为休眠，期间消息转存信箱"
+
+        backup = REG_PATH + ".bak_panel_" + datetime.now().strftime("%Y%m%d_%H%M%S")
+        try:
+            with open(backup, "w", encoding="utf-8") as f:
+                json.dump(reg, f, ensure_ascii=False, indent=2)
+            with open(REG_PATH, "w", encoding="utf-8") as f:
+                json.dump(reg, f, ensure_ascii=False, indent=2)
+        except Exception as e:
+            messagebox.showerror("写入失败", f"写 registry.json 失败: {e}", parent=self)
+            return
+
+        self.refresh_ai_buttons(reg)
+        self.lbl_footer.config(text=msg, fg=self.c_green if new_val else self.c_yellow)
+        self.copy_text("", msg)
+        # 只就地改色条与软件下所有槽位卡的状态点，不重建卡片区。
+        # 人反馈过「改一下整个页面都刷新，很混乱」，所以这条路径绝不碰 render_tree。
+        self._paint_strip(sw, new_val)
+        self._repaint_sw_status(sw)
+
+    def _repaint_sw_status(self, sw):
+        """软件休眠/活跃后，就地更新这个软件下所有槽位卡的状态点与文字。
+
+        规则（2026-12-06 人类定义）：
+        - 软件休眠 -> 底下所有对话一律显示休眠，不管窗口开没开；
+        - 软件活跃 -> 还要看真实可达性，agy 没打开窗口仍是休眠，
+          只有 quota 可用且（agy 时）foreground=true 才算真活跃。
+        只改已有控件，不重建，避免整页闪。
+        """
+        quota_ok = not self._quota_sleeping(sw)
+        for d in getattr(self, "_slot_status_refs", []):
+            if d.get("sw") != sw:
+                continue
+            real = self._slot_real_state(d.get("s"), sw, quota_ok)
+            dot = d.get("dot")
+            lbl = d.get("lbl")
+            try:
+                if dot is not None:
+                    dot.config(fg=real["color"])
+                if lbl is not None:
+                    lbl.config(text=real["text"], fg=real["color"])
+            except Exception:
+                pass
+            d["real"] = real
+
+    def _quota_sleeping(self, sw):
+        try:
+            with open(REG_PATH, "r", encoding="utf-8") as f:
+                q = json.load(f).get("quota", {}).get(sw, {})
+        except Exception:
+            return False
+        if q.get("available", True) is not False:
+            return False
+        until = q.get("exhaustedUntil")
+        if until:
+            try:
+                if datetime.now().astimezone() >= datetime.fromisoformat(until):
+                    return False
+            except Exception:
+                pass
+        return True
+
+    def _slot_real_state(self, s, sw, quota_ok):
+        """算一个槽位的真实状态：颜色与文字。
+
+        quota 休眠 -> 一律休眠（覆盖一切）。
+        quota 可用 -> 看真实可达：agy 需 foreground=true；其余只要有绑定会话。
+        颜色走 self.c_* 别名（面板上早就有的兼容层），主题切换时随之更新。
+        """
+        if not s:
+            return {"color": self.c_dim, "text": " 未绑定", "kind": "empty"}
+        if not quota_ok:
+            return {"color": self.c_yellow, "text": " 休眠中", "kind": "sleep"}
+        if sw == "agy" and s.get("foreground") is not True:
+            return {"color": self.c_yellow, "text": " 休眠中", "kind": "sleep"}
+        return {"color": self.c_green, "text": "", "kind": "active"}
+
+    def _paint_strip(self, sw, active):
+        """把某个软件的活跃色条就地改成绿/黄，不动其它控件。"""
+        strip = getattr(self, "_strip_btns", {}).get(sw)
+        if strip is None:
+            return
+        try:
+            col = self.c_green if active else self.c_yellow
+            strip.config(
+                text="  ● 活跃  " if active else "  ● 休眠  ",
+                bg=col, activebackground=col, fg="#0d1117", activeforeground="#0d1117",
+            )
+        except Exception:
+            pass
 
     def switch_tab(self, tab_num):
         if tab_num == 1:
@@ -803,11 +1070,10 @@ class BridgeMonitorApp(tk.Tk):
             b64 = b64encode(reject_body.encode("utf-8")).decode("ascii")
             
             cmd = [
-                POSTGULL_EXE, "send",
+                "node", RELAY_SCRIPT,
                 "--to", target_to,
                 "--from", "PostGull 监控面板",
-                "--summary", reject_summary[:280],
-                "--encoding", "base64",
+                "--summary", reject_summary[:280]
             ]
             
             subprocess.Popen(
@@ -948,16 +1214,21 @@ class BridgeMonitorApp(tk.Tk):
                         if s.get("software") == "agy" and s.get("id"):
                             s["foreground"] = s["id"].lower() in live
                 self.update_sessions(reg_data)
+                # AI 休眠按钮跟着 quota 走，外部改了 registry 也能同步
+                try:
+                    self.refresh_ai_buttons(reg_data)
+                except Exception:
+                    pass
 
                 ext_sleep = reg_data.get("humanSleeping", False)
                 if ext_sleep != self.is_human_sleeping:
-                    self.switch_sleep.set_state(ext_sleep, trigger_callback=False)
+                    if self.switch_sleep is not None: self.switch_sleep.set_state(ext_sleep, trigger_callback=False)
                     self.is_human_sleeping = ext_sleep
                     if ext_sleep:
-                        self.lbl_sleep_text.config(text="🌙 休眠中", fg=self.c_yellow)
+                        if self.lbl_sleep_text is not None: self.lbl_sleep_text.config(text="🌙 休眠中", fg=self.c_yellow)
                         self.banner_sleeping.pack(fill="x", pady=(0, 8), before=self.tree_wrap)
                     else:
-                        self.lbl_sleep_text.config(text="人类在线", fg=self.c_fg)
+                        if self.lbl_sleep_text is not None: self.lbl_sleep_text.config(text="人类在线", fg=self.c_fg)
                         self.banner_sleeping.pack_forget()
         except Exception:
             pass
@@ -1062,7 +1333,7 @@ class BridgeMonitorApp(tk.Tk):
             fg=self.c_blue
         ))
         
-        cmd = [POSTGULL_EXE, "flush", sw, "--category", cat]
+        cmd = ["node", RELAY_SCRIPT, "--flush", sw, "--category", cat]
         if slot:
             cmd += ["--slot", slot]
         # 三种结果要分开报，不能一律当成功：
@@ -1158,12 +1429,12 @@ class BridgeMonitorApp(tk.Tk):
     # 所有编辑都走 layout.mjs，面板只负责弹窗收参数，不自己写 registry.json。
     # 这样备份、合法性检查、级联规则只有一处实现，面板和 CLI 行为一致。
     def _run_layout_cmd(self, args, ok_msg):
-        if not os.path.exists(LAYOUT_EXE):
-            messagebox.showerror("缺少脚本", f"找不到 {LAYOUT_EXE}")
+        if not os.path.exists(LAYOUT_SCRIPT):
+            messagebox.showerror("缺少脚本", f"找不到 {LAYOUT_SCRIPT}")
             return False
         try:
             res = subprocess.run(
-                [LAYOUT_EXE, "layout"] + args,
+                ["node", LAYOUT_SCRIPT] + args,
                 capture_output=True, text=True, encoding="utf-8", errors="ignore",
                 timeout=60,
                 creationflags=subprocess.CREATE_NO_WINDOW if sys.platform == "win32" else 0,
@@ -1320,6 +1591,12 @@ class BridgeMonitorApp(tk.Tk):
         self.card_refs = []
         # 单行卡片建完后统一回填标题截断长度，见 _apply_title_fit。
         self._title_fixups = []
+        # 软件标题旁的活跃色条，记录引用以便局部改色而不重建整页
+        self._strip_btns = {}
+        # 当前 layout，build_slot_card 要读槽位显示名
+        self._cur_layout = layout or {}
+        # 槽位卡的状态点/状态文字引用，软件级休眠切换时就地改色用
+        self._slot_status_refs = []
 
         # 先按软件归拢：layout 声明的顺序优先，未声明的按出现顺序追加
         order = ["dsh", "codex", "agy"]
@@ -1384,6 +1661,24 @@ class BridgeMonitorApp(tk.Tk):
                 head, text=sw.upper(), font=(FONT_FAMILY, 13, "bold"),
                 bg=self.c_bg, fg=self.c_blue, anchor="w",
             ).grid(row=0, column=0, sticky="w", padx=(12, 0))
+            # 活跃开关直接长在软件名牌右边：一长条，绿=活跃、黄=休眠。
+            # 点它只改这一个按钮的颜色，不重建整页（重建会让整块卡片闪一下，
+            # 人类反馈过「改一下整个页面都刷新，很混乱」）。
+            _q = (quota or {}).get(sw, {}) if isinstance(quota, dict) else {}
+            _active = _q.get("available", True) is not False
+            _strip = tk.Button(
+                head, text="  ● 活跃  " if _active else "  ● 休眠  ",
+                font=(FONT_FAMILY, 10, "bold"),
+                bg=self.c_green if _active else self.c_yellow,
+                fg="#0d1117",
+                activebackground=self.c_green if _active else self.c_yellow,
+                activeforeground="#0d1117",
+                relief="flat", bd=0,
+                padx=10, pady=1, cursor="hand2",
+                command=lambda sw_=sw: self.toggle_ai_sleep(sw_),
+            )
+            _strip.grid(row=0, column=0, sticky="w", padx=(cat_w + 6, 0))
+            self._strip_btns[sw] = _strip
             tk.Button(
                 head, text="+ 分类", font=(FONT_FAMILY, 10),
                 bg=self.c_btn, fg=self.c_fg, activebackground=self.c_blue, activeforeground="#ffffff",
@@ -1529,30 +1824,40 @@ class BridgeMonitorApp(tk.Tk):
         top = tk.Frame(card, bg=self.c_card)
         top.pack(fill="x")
 
-        color = "#6e7681"
-        status_text = " 未绑定"
-        sid = ""
-        if s:
-            sid = s.get("id") or "none"
-            color = self.c_green
-            status_text = ""
-            if s.get("software") == "codex" and quota.get("codex", {}).get("available") is False:
-                color = self.c_yellow
-                status_text = " 休眠中"
-            # active 只表示「该槽位登记了这个会话」，不代表窗口开着。
-            # Antigravity 的 foreground 才是真实前台状态：只有 foreground=true 的那个
-            # 对话在界面里打开着，其余登记过的会话虽然 active，但收不到消息（只能进信箱）。
-            if sw == "agy" and s.get("foreground") is not True:
-                color = self.c_yellow
-                status_text = " 休眠中"
+        # 状态点与状态文字单独成变量，登记到 _slot_status_refs，
+        # 供软件级休眠/活跃切换时就地改色，不必整页重建。
+        # 判定走 _slot_real_state：软件休眠一律黄；软件活跃时 agy 还要看窗口开没开。
+        _quota_ok = not self._quota_sleeping(sw)
+        real = self._slot_real_state(s, sw, _quota_ok)
+        color = real["color"]
+        status_text = real["text"]
 
-        tk.Label(top, text="\u25cf", font=(FONT_FAMILY, 8), bg=self.c_card, fg=color).pack(side="left", padx=(0, 4))
+        dot_lbl = tk.Label(top, text="\u25cf", font=(FONT_FAMILY, 8), bg=self.c_card, fg=color)
+        dot_lbl.pack(side="left", padx=(0, 4))
 
-        # 槽位号前置，和命令行 --slot 对齐
+        # 槽位号前置，和命令行 --slot 对齐。
+        # 槽位显示名（layout 里的 label）就挂在槽位号后面，排在会话名前面：
+        # 之前这里只显示 [b] 与会话名，改名后 registry 的 label 改了、面板却
+        # 从头到尾没读过它，所以「改名成功但名字没变」。
+        slot_label = ""
+        for _c in (self._cur_layout or {}).get(sw, []):
+            if (_c.get("category") or "").lower() != (cat or "").lower():
+                continue
+            for _x in _c.get("slots") or []:
+                if str(_x.get("slot") or "").lower() == str(slot or "").lower():
+                    slot_label = (_x.get("label") or "").strip()
+                    break
         tk.Label(
             top, text=f"[{slot or '默认'}]", font=(FONT_FAMILY, 9, "bold"),
             bg=self.c_card, fg=self.c_blue if named_slot else self.c_dim,
         ).pack(side="left", padx=(0, 5))
+        if slot_label:
+            tk.Label(
+                top, text=slot_label, font=(FONT_FAMILY, 9, "bold"),
+                bg=self.c_card, fg=self.c_dim,
+            ).pack(side="left", padx=(0, 6))
+
+        sid = (s.get("id") if s else "") or ""
 
         title = (s.get("name") if s and s.get("name") else None) or (f"{sw} {cat} {slot}" if named_slot else f"{sw} {cat}")
         title_label = tk.Label(
@@ -1562,11 +1867,19 @@ class BridgeMonitorApp(tk.Tk):
         # 单行排布要求所有元素并排，标题就必须能让位。
         # 先按全名放，等整棵树建完再用可用宽度回填截断，避免这里猜宽度。
         self._title_fixups.append((title_label, title, top, card))
+        status_lbl = None
         if status_text:
-            tk.Label(
+            status_lbl = tk.Label(
                 top, text=status_text, font=(FONT_FAMILY, 8),
                 bg=self.c_card, fg=color,
-            ).pack(side="left")
+            )
+            status_lbl.pack(side="left")
+
+        # 登记状态控件引用，软件级休眠切换时就地改，不重建
+        self._slot_status_refs.append({
+            "sw": sw, "cat": cat, "slot": slot, "s": s,
+            "dot": dot_lbl, "lbl": status_lbl, "real": dict(real),
+        })
 
         # ID 按钮接在名字后面，同一行。
         # 单行空间紧张，只显示前 6 位；完整 id 点一下就复制，不必铺满。
@@ -1589,7 +1902,7 @@ class BridgeMonitorApp(tk.Tk):
             # 路径不写死盘符：面板在开发目录与发布包里都能跑。
             prompt_txt = (
                 f"你是 {sw} 的 {cat} 分类下槽位 {slot} 的会话，注册名就叫 {title}。"
-                f"请先读本目录下的 docs/relay-quickstart.md，五分钟读完，"
+                f"请先读 本目录下的 docs/relay-quickstart.md，五分钟读完，"
                 f"重点看「投不出去会怎样」那一节：消息投不出去会自动进信箱等你来取，不会丢，也不要重发。"
                 f"你的条目在 {sw} / {cat} / {slot} 下。拿到自己的会话 id 后执行 "
                 f"postgull receive --to {sw}-{cat}-{slot} 查有无积压，"
